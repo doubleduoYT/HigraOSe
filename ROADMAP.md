@@ -31,7 +31,8 @@
 - [x] 정적 버그 목록 → `KNOWN_ISSUES.md` (KI-004–018), Issue #8–#20
 - [ ] 안전 추출·왕복 재패키징·하드링크 처리 (Codex, #7, KI-016)
 - [ ] 엔트리 런타임 검증 → `docs/RUNTIME_MATRIX.md` (원본 vs 재패키징본)
-- [ ] 개인정보 정리 방침 (KI-017)
+- [x] 개인정보 정리 도구와 정책 제안 (`tools/ent_privacy.py`, `privacy/`, #19)
+- [ ] 정책 승인, Release 원본 비공개 전환, 정리본 공개 (DoubDu)
 
 ## Phase 2 — 안정화 (각 항목 별도 브랜치 + PR, 런타임 재현 후)
 

@@ -1,0 +1,439 @@
+{
+  "version": 1,
+  "description": "Issue #19 사용자 데이터 정리 정책 (제안). 원본 SHA-256별로 클라우드·실시간 변수와 리스트를 하나하나 결정한다. 값은 이 파일에 넣지 않는다. 승인: DoubDu.",
+  "status": "proposed — DoubDu 승인 전에는 정리본을 공개하지 않는다",
+  "actions": {
+    "clear": "리스트는 빈 배열, 변수는 0 으로",
+    "keep": "그대로 둠",
+    "review": "결정 대기, 이 상태가 하나라도 있으면 정리 거부"
+  },
+  "top_level_note": "user(소유자 Entry 계정 ID), parent/origin(프로젝트 계보 ID)은 개인 데이터가 아닌 공개 식별자로 보고 기본 keep. 제거 여부는 DoubDu 결정. remove 로 바꾸면 키를 삭제한다.",
+  "archives": {
+    "e8cbd5026fb3c7656971fa99e652f8be6db4939f768d14196be7c03182afe200": {
+      "file": "HG-OS-v1.5.7.ent",
+      "variables": {
+        "i5du": {
+          "name": "ㅗ",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "z8j2": {
+          "name": "통화",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "fqc6": {
+          "name": "음성",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
+        },
+        "rvli": {
+          "name": "PW",
+          "action": "clear",
+          "category": "credential",
+          "reason": "클라우드 변수. 암호 용도로 보임. 실제 사용 중인 암호면 교체 필요"
+        },
+        "e3zt": {
+          "name": "메시지3",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 사용자 메시지와 시각"
+        },
+        "0r8v": {
+          "name": "계정",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 계정 정보(이메일 형태 포함 가능)"
+        },
+        "xiy1": {
+          "name": "봐주셔서감사",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 방문자가 남긴 문자열로 보임"
+        },
+        "yyu2": {
+          "name": "계정",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        },
+        "nu13": {
+          "name": "메시지 뜨기",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      }
+    },
+    "246a8d95c233eeca66fc8a082b0b937a13a5114d5d0e40aa8c3e68642f48810d": {
+      "file": "HG-OS-Plus-v1.7.3.ent",
+      "variables": {
+        "i5du": {
+          "name": "ㅗ",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "z8j2": {
+          "name": "통화",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "fqc6": {
+          "name": "음성",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
+        },
+        "rvli": {
+          "name": "PW",
+          "action": "clear",
+          "category": "credential",
+          "reason": "클라우드 변수. 암호 용도로 보임. 실제 사용 중인 암호면 교체 필요"
+        },
+        "e3zt": {
+          "name": "메시지3",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 사용자 메시지와 시각"
+        },
+        "0r8v": {
+          "name": "계정",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 계정 정보(이메일 형태 포함 가능)"
+        },
+        "xiy1": {
+          "name": "봐주셔서감사",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 방문자가 남긴 문자열로 보임"
+        },
+        "yyu2": {
+          "name": "계정",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        },
+        "nu13": {
+          "name": "메시지 뜨기",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        },
+        "95ra": {
+          "name": "ㄹㄹㄹ",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      }
+    },
+    "852fd0621a8f944684a7928fe7fd1568f0925f15a97c227df461de8fbae30000": {
+      "file": "HG-OS-Advanced-v1.9.6.ent",
+      "variables": {
+        "i5du": {
+          "name": "ㅗ",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "z8j2": {
+          "name": "통화",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "fqc6": {
+          "name": "음성",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
+        },
+        "rvli": {
+          "name": "PW",
+          "action": "clear",
+          "category": "credential",
+          "reason": "클라우드 변수. 암호 용도로 보임. 실제 사용 중인 암호면 교체 필요"
+        },
+        "e3zt": {
+          "name": "메시지3",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 사용자 메시지와 시각"
+        },
+        "0r8v": {
+          "name": "계정",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 계정 정보(이메일 형태 포함 가능)"
+        },
+        "xiy1": {
+          "name": "봐주셔서감사",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 방문자가 남긴 문자열로 보임"
+        },
+        "yyu2": {
+          "name": "계정",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        },
+        "nu13": {
+          "name": "메시지 뜨기",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        },
+        "95ra": {
+          "name": "ㄹㄹㄹ",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "4h6j": {
+          "name": "메시지 수",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "wcyw": {
+          "name": "메시지 내용",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 사용자 메시지"
+        },
+        "kxhf": {
+          "name": "ㄷㄷ",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트(현재 비어 있음). 다른 사용자가 쓸 수 있는 공유 저장소"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      }
+    },
+    "3cff1aee69d36255e8bfdf8792d321af93af12effa177700f1441608a4c5748b": {
+      "file": "HG-OS-2-Beta-v2.0.6.ent",
+      "variables": {
+        "i5du": {
+          "name": "ㅗ",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "z8j2": {
+          "name": "통화",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "fqc6": {
+          "name": "음성",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수"
+        },
+        "e3zt": {
+          "name": "메시지3",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 사용자 메시지와 시각"
+        },
+        "0r8v": {
+          "name": "계정2",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 계정 정보(이메일 형태 포함)"
+        },
+        "z6nn": {
+          "name": "계정",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 리스트. 계정 정보"
+        },
+        "c9mi": {
+          "name": "계정1",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "클라우드 리스트. 계정 정보"
+        },
+        "kj22": {
+          "name": "곡 요청",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "클라우드 리스트. 사용자가 보낸 요청"
+        },
+        "v8si": {
+          "name": "앱 요청",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "클라우드 리스트. 사용자가 보낸 요청"
+        },
+        "ds6y": {
+          "name": "곡 리스트",
+          "action": "review",
+          "category": "system-data",
+          "reason": "실시간 리스트. 항목 7개 중 5개가 프로젝트 소리 이름과 같음 → 시스템 데이터로 보이나 나머지 2개 미확인. DoubDu 확인 후 keep/clear"
+        },
+        "42s2": {
+          "name": "클릭",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "6fr6": {
+          "name": "마우스Y",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "e01t": {
+          "name": "마우스X",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "h8tf": {
+          "name": "시간1",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "okqn": {
+          "name": "온라인 상태",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "4h6j": {
+          "name": "메시지 수",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
+        },
+        "95h0": {
+          "name": "발신자",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 발신자 식별 문자열"
+        },
+        "0e6r": {
+          "name": "수신자",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 수신자 식별 문자열"
+        },
+        "4b4a": {
+          "name": "?",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수"
+        },
+        "agrz": {
+          "name": "계정",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 계정 정보"
+        },
+        "95ra": {
+          "name": "ㄹㄹㄹ",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수"
+        },
+        "wcyw": {
+          "name": "메시지 내용",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "실시간 문자 변수. 사용자 메시지"
+        },
+        "yyu2": {
+          "name": "계정1",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수(클라우드 아님)"
+        },
+        "u1lx": {
+          "name": "계정설정4",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수"
+        },
+        "hfsp": {
+          "name": "계정설정3",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수"
+        },
+        "xfkd": {
+          "name": "계정설정2",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수"
+        },
+        "so1k": {
+          "name": "계정설정1",
+          "action": "keep",
+          "category": "shared-state",
+          "reason": "로컬 숫자 변수"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      }
+    },
+    "da817d0b5c6fc183c0311251ebf0f3486285bbbd3d2670d76ccaed3bae244bcd": {
+      "file": "HigraOS-Beta-v0.4.1e.ent",
+      "variables": {
+        "xgsl": {
+          "name": "accList",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "클라우드 리스트. welcome 시작 버튼이 get_nickname() 을 추가함"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      }
+    },
+    "ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df": {
+      "file": "HigraOS-Beta-v0.4.3e.ent",
+      "variables": {
+        "xgsl": {
+          "name": "accList",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "클라우드 리스트. welcome 시작 버튼이 get_nickname() 을 추가함"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      }
+    }
+  }
+}

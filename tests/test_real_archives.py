@@ -10,9 +10,12 @@
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,6 +23,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import ent_dump  # noqa: E402
 import ent_inspect  # noqa: E402
+import ent_privacy  # noqa: E402
+
+POLICY = Path(__file__).resolve().parent.parent / "privacy" / "policy.json"
+# privacy/policy.json(제안)으로 만든 정리본의 SHA-256. 정책이 바뀌면 이 값도 함께 바꾼다.
+SANITIZED = {
+    "HG-OS-v1.5.7.ent": "a931feaad69a0f3e2828e927097a73a89ef6345fb9d502cf21a467ac1047c4d9",
+    "HG-OS-Plus-v1.7.3.ent": "b272dbd0d3b2a9cec59f1a3522def9d14efe6b58b03f270bbcd1134e0d93fa9d",
+    "HG-OS-Advanced-v1.9.6.ent": "fbae797980ec7852e68028c5c961a3f2c9879438cfed97db93ba9a556037fe81",
+    "HigraOS-Beta-v0.4.1e.ent": "dc4b70b86cbbe3e684f69b908e4adcd3ceafa362b0e660bc134a0f17207c0302",
+    "HigraOS-Beta-v0.4.3e.ent": "131739ba187192444042ccfac26288679271e251e431ace48f9d03ffd328ce21",
+}
 
 ARCHIVES = os.environ.get("HIGRAOS_ARCHIVES")
 BASELINE = "HigraOS-Beta-v0.4.3e.ent"
@@ -79,6 +93,33 @@ class RealArchiveTest(unittest.TestCase):
         text = ent_dump.dump(self.project)
         self.assertIn("=== [함수] 셸 명령 실행", text)
         self.assertIn("when_message_cast(!keyboard)", text)
+
+    def test_privacy_sanitize_and_verify(self):
+        """정리본을 임시 폴더에 만들고 검증한다. 값은 출력하지 않는다 (stdout 캡처 후 버림)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, expected in [*SANITIZED.items(), ("HG-OS-2-Beta-v2.0.6.ent", None)]:
+                src = self.dir / name
+                if not src.exists():
+                    continue
+                out = Path(tmp) / name
+                sink = io.StringIO()
+                with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                    rc = ent_privacy.main(["sanitize", str(src), str(out), "--policy", str(POLICY)])
+                if expected is None:  # 2.0.6 은 '곡 리스트' 결정 대기라 거부돼야 함
+                    self.assertEqual(rc, 3, name)
+                    self.assertFalse(out.exists())
+                    continue
+                self.assertEqual(rc, 0, name)
+                self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(), expected, name)
+                with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                    rc = ent_privacy.main(["verify", str(src), str(out), "--policy", str(POLICY)])
+                self.assertEqual(rc, 0, name)
+            clean = ent_inspect.load_project(Path(tmp) / BASELINE)
+            acc = [v for v in clean["variables"] if v["id"] == "xgsl"][0]
+            self.assertEqual(acc["array"], [])
+            report = ent_inspect.analyze(clean)
+            self.assertEqual(report["summary"]["blocks"], 17691)
+            self.assertEqual([f for f in report["findings"] if f["severity"] == "error"], [])
 
 
 if __name__ == "__main__":

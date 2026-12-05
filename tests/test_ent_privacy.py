@@ -1,0 +1,185 @@
+"""ent_privacy 단위 테스트 (합성 데이터 — 실제 사용자 데이터 아님, 도구 로직만 검증)."""
+from __future__ import annotations
+
+import contextlib
+import gzip
+import hashlib
+import io
+import json
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import ent_privacy  # noqa: E402
+
+SECRET = "synthetic-nick-ZZQX"  # 출력에 나오면 안 되는 표식 문자열
+EMAIL = "synthetic@example.invalid"
+
+
+def project_bytes() -> bytes:
+    # 원본 엔트리처럼 압축 JSON, 실수는 JS 표기(-0.000068) 를 그대로 둔다
+    return (
+        '{"objects":[{"id":"o1","name":"bot","script":"[]","sprite":{"pictures":[],"sounds":[]}}],'
+        '"scenes":[{"id":"s1","name":"main"}],'
+        '"variables":['
+        '{"id":"acc1","name":"accList","variableType":"list","isCloud":true,"array":[{"data":"' + SECRET + '"},{"data":""}]},'
+        '{"id":"rt1","name":"계정","variableType":"list","isRealTime":true,"array":[{"data":"' + EMAIL + '"}]},'
+        '{"id":"rt2","name":"클릭","variableType":"variable","isRealTime":true,"value":3},'
+        '{"id":"w1","name":"V7_W","variableType":"list","array":[{"data":-0.000068},{"data":0.5},{"data":1e-7}]},'
+        '{"id":"v1","name":"셸 사용자","variableType":"variable","value":"guest"}'
+        '],"messages":[],"functions":[],"speed":60,"user":"u-synthetic","parent":"p","origin":"o"}'
+    ).encode()
+
+
+def write_ent(path: Path, data: bytes) -> None:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as tar:
+        for d in ("temp", "temp/ab", "temp/ab/cd", "temp/ab/cd/sound"):
+            info = tarfile.TarInfo(d)
+            info.type = tarfile.DIRTYPE
+            tar.addfile(info)
+        for name, content in (("temp/project.json", data), ("temp/ab/cd/sound/a.mp3", b"mp3-bytes")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+        link = tarfile.TarInfo("temp/ab/cd/sound/b.mp3")
+        link.type = tarfile.LNKTYPE
+        link.linkname = "temp/ab/cd/sound/a.mp3"
+        tar.addfile(link)
+    path.write_bytes(gzip.compress(raw.getvalue(), mtime=0))
+
+
+def policy_for(path: Path, rules: dict, top: dict | None = None) -> dict:
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"version": 1, "archives": {sha: {"file": path.name, "variables": rules, "top_level": top or {}}}}
+
+
+GOOD_RULES = {
+    "acc1": {"name": "accList", "action": "clear"},
+    "rt1": {"name": "계정", "action": "clear"},
+    "rt2": {"name": "클릭", "action": "keep"},
+}
+
+
+class PrivacyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.src = self.dir / "orig.ent"
+        write_ent(self.src, project_bytes())
+        self.src_bytes = self.src.read_bytes()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ent_privacy.main([str(a) for a in argv])
+        return rc, out.getvalue() + err.getvalue()
+
+    def write_policy(self, rules, top=None) -> Path:
+        p = self.dir / "policy.json"
+        p.write_text(json.dumps(policy_for(self.src, rules, top), ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def test_json_roundtrip_preserves_number_text(self):
+        raw = project_bytes()
+        self.assertEqual(ent_privacy.dumps_preserving(ent_privacy.loads_preserving(raw)), raw)
+
+    def test_audit_flags_without_values(self):
+        rc, out = self.run_cli("audit", self.src)
+        self.assertEqual(rc, 0)
+        self.assertIn("acc1", out)
+        self.assertIn("rt1", out)
+        self.assertIn("email", out)  # 패턴 '개수'는 보고
+        self.assertNotIn(SECRET, out)
+        self.assertNotIn(EMAIL, out)
+
+    def test_sanitize_and_verify(self):
+        pol = self.write_policy(GOOD_RULES)
+        out_ent = self.dir / "clean.ent"
+        rc, out = self.run_cli("sanitize", self.src, out_ent, "--policy", pol, "--report", self.dir / "r.json")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.src.read_bytes(), self.src_bytes)  # 원본 불변
+        for text in (out, (self.dir / "r.json").read_text(encoding="utf-8")):
+            self.assertNotIn(SECRET, text)
+            self.assertNotIn(EMAIL, text)
+        clean = ent_privacy.read_project_bytes(out_ent)
+        self.assertNotIn(SECRET.encode(), clean)
+        self.assertNotIn(EMAIL.encode(), clean)
+        self.assertIn(b'{"data":-0.000068}', clean)  # HGAI 가중치 같은 값과 표기 보존
+        self.assertIn(b'"value":"guest"', clean)
+        self.assertIn(b'"value":3', clean)  # keep 한 실시간 변수
+        project = json.loads(clean)
+        cleared = {v["id"]: v for v in project["variables"]}
+        self.assertEqual(cleared["acc1"]["array"], [])
+        self.assertTrue(cleared["acc1"]["isCloud"])  # 스키마(플래그·ID) 유지
+        with tarfile.open(out_ent, "r:gz") as tar:
+            link = tar.getmember("temp/ab/cd/sound/b.mp3")
+            self.assertTrue(link.islnk())  # 하드링크 유지
+        rc, out = self.run_cli("verify", self.src, out_ent, "--policy", pol)
+        self.assertEqual(rc, 0, out)
+        self.assertIn('"ok": true', out)
+
+    def test_sanitize_is_deterministic(self):
+        pol = self.write_policy(GOOD_RULES)
+        a, b = self.dir / "a.ent", self.dir / "b.ent"
+        self.assertEqual(self.run_cli("sanitize", self.src, a, "--policy", pol)[0], 0)
+        self.assertEqual(self.run_cli("sanitize", self.src, b, "--policy", pol)[0], 0)
+        self.assertEqual(a.read_bytes(), b.read_bytes())
+
+    def test_refuses_undecided_cloud_or_realtime(self):
+        pol = self.write_policy({"acc1": {"name": "accList", "action": "clear"}})
+        rc, out = self.run_cli("sanitize", self.src, self.dir / "x.ent", "--policy", pol)
+        self.assertEqual(rc, 3)
+        self.assertIn("rt1", out)
+        self.assertFalse((self.dir / "x.ent").exists())
+
+    def test_refuses_review(self):
+        rules = dict(GOOD_RULES, rt2={"name": "클릭", "action": "review"})
+        rc, _ = self.run_cli("sanitize", self.src, self.dir / "x.ent", "--policy", self.write_policy(rules))
+        self.assertEqual(rc, 3)
+
+    def test_refuses_unknown_archive_and_overwrite(self):
+        pol = self.write_policy(GOOD_RULES)
+        other = self.dir / "other.ent"
+        write_ent(other, project_bytes().replace(b"guest", b"guest2"))
+        self.assertEqual(self.run_cli("sanitize", other, self.dir / "y.ent", "--policy", pol)[0], 1)
+        existing = self.dir / "exists.ent"
+        existing.write_bytes(b"keep")
+        self.assertEqual(self.run_cli("sanitize", self.src, existing, "--policy", pol)[0], 1)
+        self.assertEqual(existing.read_bytes(), b"keep")
+        self.assertEqual(self.run_cli("sanitize", self.src, self.src, "--policy", pol)[0], 1)
+
+    def test_top_level_remove(self):
+        pol = self.write_policy(GOOD_RULES, {"user": "remove"})
+        out_ent = self.dir / "c.ent"
+        self.assertEqual(self.run_cli("sanitize", self.src, out_ent, "--policy", pol)[0], 0)
+        self.assertNotIn("user", json.loads(ent_privacy.read_project_bytes(out_ent)))
+        self.assertEqual(self.run_cli("verify", self.src, out_ent, "--policy", pol)[0], 0)
+
+    def test_verify_detects_untouched_change(self):
+        pol = self.write_policy(GOOD_RULES)
+        bad = self.dir / "bad.ent"
+        write_ent(bad, project_bytes().replace(b'"value":"guest"', b'"value":"root!"'))
+        rc, out = self.run_cli("verify", self.src, bad, "--policy", pol)
+        self.assertEqual(rc, 2)
+        self.assertNotIn(SECRET, out)
+
+    def test_rejects_unsafe_member(self):
+        bad = self.dir / "evil.ent"
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w") as tar:
+            info = tarfile.TarInfo("../escape")
+            info.size = 1
+            tar.addfile(info, io.BytesIO(b"x"))
+        bad.write_bytes(gzip.compress(raw.getvalue()))
+        self.assertEqual(self.run_cli("audit", bad)[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
