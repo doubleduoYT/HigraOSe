@@ -46,8 +46,16 @@
 | HigraOS Beta v0.4.3e | 1 | 0 | 0 |
 
 - `keep`: 실시간 **숫자** 상태값(클릭, 마우스 좌표, 통화·온라인 플래그, 메시지 수)과 이름만 민감해 보이는 로컬 숫자 변수.
-- 레거시 `PW`(클라우드)는 어떤 블록도 읽지 않는다(정적). 그래서 비워도 동작에 영향이 없다. 실제 쓰던 암호라면 교체를 권한다.
+- 레거시 `PW`(클라우드, 저장값 숫자형): **정정** — 이전 보고의 "어떤 블록도 읽지 않는다"는 틀렸다(오브젝트만 보고 함수는 확인하지 않음). 함수 `OS Booting` 안에서 비교로 읽는 블록이 1개 있다. 다만 이 블록은 `function_create` 아래가 아니라 떨어진 조각이라 엔트리 규칙상 실행되지 않는 것으로 본다 (🔶, 런타임 🧪). 그래서 정책은 `allow_type_change`로 `""` 초기화를 명시하고, `sanitize`는 **실행되는 스레드의 읽기가 0개일 때만** 자료형 변경을 허용한다. 읽기 수(실행/조각)는 보고서에 남는다. 숫자 0은 암호 기본값으로 쓰지 않는다.
 - 정리 대상 문자 변수의 쓰임(정적): `음성` → `read_text`(TTS), `발신자`/`수신자`/`ㄹㄹㄹ` → 비교, `메시지 내용`/`?` → 글쓰기. 모두 실행 중에 다시 채워지는 구조라 `""`에서 시작해도 되는 것으로 보인다 🧪.
+
+### Codex `ent_sanitize`와 맞춘 규칙 (정책 v2 확장)
+
+- `cloud`: 정리·선별 대상(`clear`, `keep_matching`, `select_rows`)은 기본 `local`이다. `isCloud`/`isRealTime`을 끄고, 다른 값은 거부한다. `keep`은 기본 `keep`이고, `cloud: local`을 지정할 수 있다.
+- `select_rows` + `keep_rows`(0부터, 오름차순): 검토한 행 번호만 남긴다. `verify`는 결과가 원본의 그 행들과 같은지 본다.
+- `reset`: `""`, `0` 리터럴과 `empty_text`, `zero`, `false` 토큰을 받는다. 저장값과 자료형이 다르면 `allow_type_change`가 있어야 한다. 이때 실행되는 스레드의 읽기가 0개여야 한다.
+- 원본별 `nickname: keep | disable`. `disable`은 `get_nickname` 블록을 빈 문자 블록으로 바꾼다(Codex와 같은 결과). `verify`는 그것 말고 스크립트가 바뀌지 않았는지 본다. **현재 정책은 모두 `keep`이다.** 이유는 아래 검토 참고. 수집 차단은 동작 패치로 한다(§6).
+- 정리본 해시는 `cloud: local` 반영으로 바뀌었다(§4).
 
 ## 3. 절차
 
@@ -67,12 +75,12 @@ python3 tools/ent_privacy.py verify   originals/X.ent out/X-public.ent --policy 
 
 | 원본 | 후보 정리본 SHA-256 (`ent_privacy` 참조 구현) | verify |
 |---|---|---|
-| HG-OS-v1.5.7.ent | `3ffca22c394bf40d9e73ac9a439b1712f188de5445e4f20e3467e0aabb7e2ff4` | OK |
-| HG-OS-Plus-v1.7.3.ent | `8959b5047d4e88fb507f5788229b14290c63f07cc54b4534c043fddca746c404` | OK |
-| HG-OS-Advanced-v1.9.6.ent | `ba911a9d8873663763ad30bc87ecdbd3e7360774a49d8ded39b023f8019b659a` | OK |
-| HG-OS-2-Beta-v2.0.6.ent | `397a126ad8db9fd395f5642b3fadbf597484deeb17ceb5f364d97ff1ef2a62fc` | OK |
-| HigraOS-Beta-v0.4.1e.ent | `038391f5cd332a9e530a713b5340aee60adc4372fea69f01f2d8f1eca5a47277` | OK |
-| HigraOS-Beta-v0.4.3e.ent | `6a5ed9e4278ec1599775bc119ec5291adb0d4d156b136d3193eec249b0097da3` | OK |
+| HG-OS-v1.5.7.ent | `de6ffe5dd2bf69bd79cf556226fef501cd826bb814ab09ec61ce187300ad2f9c` | OK |
+| HG-OS-Plus-v1.7.3.ent | `3e8e8c319a8dd6049c5c949ca855264bcab0842af53a2a7ae5d824aca47ba764` | OK |
+| HG-OS-Advanced-v1.9.6.ent | `48a07609e37519cc655fd089337516b850f112f2b67be682c2a7ffaf970df9e0` | OK |
+| HG-OS-2-Beta-v2.0.6.ent | `5b9823fffd40e12bc5acf46fbe8d782fec9d1dea839532631b564de84b90520f` | OK |
+| HigraOS-Beta-v0.4.1e.ent | `8a0fcb4e19a6dd6a54e1ae3aa0eb435d58f180a59dcc598e81a2f2545f89d870` | OK |
+| HigraOS-Beta-v0.4.3e.ent | `065d46230e898ed54742e387997b4c03793023bb8117b97ba82ec64353dd8d2f` | OK |
 
 - 이 해시는 릴리스 고정값이 아니다. 공개 파일은 Codex 생성기의 출력 해시 하나로 승인한다. 그 생성기는 tar를 정규화하므로 해시가 이것과 다를 수 있다.
 - v1 정책 때 0.4.3e는 Codex `ent_sanitize`와 `project.json` 바이트가 같았다. v2는 `user` 제거와 변수 초기화가 추가돼서 Codex 생성기가 이를 지원한 뒤 다시 교차 확인한다.
@@ -94,6 +102,12 @@ python3 tools/ent_privacy.py verify   originals/X.ent out/X-public.ent --policy 
 
 - 공개판에서 welcome › startButton의 `add_value_to_list(get_nickname(), @accList)`를 끈다. 0.4.x에서 클라우드에 쓰는 블록은 이것뿐이다(정적).
 - 구현은 별도 PR(셸 수정과 같은 패치 방식)에서 한다. 정리본 + 패치 결과도 `verify`/`ent_inspect`로 확인한다.
+
+### `nickname: disable`을 기본으로 쓰지 않는 이유 (정적 검토)
+
+- 0.4.x welcome 인사는 `get_nickname() == " "`(공백 1자)이면 "Guest" 인사를 보여준다. 닉네임 블록을 빈 문자열로 바꾸면 `"" != " "`이라서 이름 없이 "님, 반가워요!"가 나온다 🔶.
+- 2.0.6에서는 닉네임으로 계정 목록을 확인하고, 통화 발신자·수신자를 비교한다(home, start, low, 날씨 장면). 1.7.3·1.9.6의 통화 화면에도 같은 용도의 블록이 있다. 빈 문자열로 바꾸면 이 흐름이 모든 사용자에게 같은 값으로 동작한다 🔶.
+- 그래서 수집(클라우드 쓰기)만 막는 방식을 제안한다. 데이터 쪽은 `cloud: local`, 동작 쪽은 0.4.x 수집 블록 삭제 패치(§6)다. 표시 목적의 닉네임 사용은 남긴다. 최종 선택은 DoubDu가 한다.
 
 ## 7. 하지 않는 것
 

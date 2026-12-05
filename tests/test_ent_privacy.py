@@ -65,7 +65,7 @@ GOOD_RULES = {
     "rt1": {"name": "계정", "kind": "list", "action": "clear"},
     "rt2": {"name": "클릭", "kind": "variable", "action": "keep"},
     "rt3": {"name": "메시지 내용", "kind": "variable", "action": "clear", "reset": ""},
-    "pw": {"name": "PW", "kind": "variable", "action": "clear", "reset": ""},
+    "pw": {"name": "PW", "kind": "variable", "action": "clear", "reset": "", "allow_type_change": True},
     "songs": {"name": "곡 리스트", "kind": "list", "action": "keep_matching", "match": "sound_names"},
 }
 
@@ -126,13 +126,69 @@ class PrivacyTest(unittest.TestCase):
         self.assertEqual(cleared["rt3"]["value"], "")  # 문자 변수 → 빈 문자열
         self.assertEqual(cleared["pw"]["value"], "")  # 암호는 숫자 0 이 아니라 빈 문자열
         self.assertEqual([i["data"] for i in cleared["songs"]["array"]], ["Song A (Remix)", "Song A (Remix"])
-        self.assertTrue(cleared["acc1"]["isCloud"])  # 스키마(플래그·ID) 유지
+        self.assertFalse(cleared["acc1"]["isCloud"])  # 정리 대상은 cloud: local (예전 클라우드 데이터와 분리)
+        self.assertFalse(cleared["rt1"]["isRealTime"])
+        self.assertTrue(cleared["rt2"]["isRealTime"])  # keep 은 그대로
         with tarfile.open(out_ent, "r:gz") as tar:
             link = tar.getmember("temp/ab/cd/sound/b.mp3")
             self.assertTrue(link.islnk())  # 하드링크 유지
         rc, out = self.run_cli("verify", self.src, out_ent, "--policy", pol)
         self.assertEqual(rc, 0, out)
         self.assertIn('"ok": true', out)
+
+    def test_select_rows_and_cloud_rules(self):
+        rules = dict(GOOD_RULES)
+        rules["songs"] = {"name": "곡 리스트", "kind": "list", "action": "select_rows", "keep_rows": [0, 2]}
+        rules["rt2"] = {"name": "클릭", "kind": "variable", "action": "keep", "cloud": "local"}
+        pol = self.write_policy(rules)
+        out_ent = self.dir / "rows.ent"
+        rc, out = self.run_cli("sanitize", self.src, out_ent, "--policy", pol)
+        self.assertEqual(rc, 0, out)
+        project = json.loads(ent_privacy.read_project_bytes(out_ent))
+        v = {x["id"]: x for x in project["variables"]}
+        self.assertEqual([i["data"] for i in v["songs"]["array"]], ["Song A (Remix)", "Song A (Remix"])
+        self.assertFalse(v["rt2"]["isRealTime"])
+        self.assertEqual(v["rt2"]["value"], 3)
+        rc, out = self.run_cli("verify", self.src, out_ent, "--policy", pol)
+        self.assertEqual(rc, 0, out)
+        # 다른 keep_rows 로 검증하면 실패
+        rules["songs"]["keep_rows"] = [0]
+        rc, _ = self.run_cli("verify", self.src, out_ent, "--policy", self.write_policy(rules))
+        self.assertEqual(rc, 2)
+
+    def test_policy_rejects_bad_cloud_and_rows(self):
+        for bad in ({"action": "clear", "cloud": "keep"},
+                    {"action": "select_rows", "keep_rows": [2, 0]},
+                    {"action": "select_rows"}):
+            rules = dict(GOOD_RULES)
+            rules["acc1"] = {"name": "accList", "kind": "list", **bad}
+            with self.assertRaises(ent_privacy.PrivacyError):
+                ent_privacy.load_policy(self.write_policy(rules))
+
+    def test_type_change_requires_flag_and_no_readers(self):
+        rules = dict(GOOD_RULES)
+        rules["pw"] = {"name": "PW", "kind": "variable", "action": "clear", "reset": "empty_text"}
+        rc, out = self.run_cli("sanitize", self.src, self.dir / "t.ent", "--policy", self.write_policy(rules))
+        self.assertEqual(rc, 3)
+        self.assertIn("allow_type_change", out)
+        project = json.loads(self.src_bytes and ent_privacy.read_project_bytes(self.src))
+        read = {"id": "b", "type": "get_variable", "params": ["pw", None], "statements": []}
+        project["objects"][0]["script"] = json.dumps([[read]])  # 이벤트 없이 떨어진 조각
+        self.assertEqual(ent_privacy.readers(project, "pw"), {"live": 0, "detached": 1})
+        head = {"id": "h", "type": "when_run_button_click", "params": [], "statements": []}
+        project["objects"][0]["script"] = json.dumps([[head, read]])
+        self.assertEqual(ent_privacy.readers(project, "pw"), {"live": 1, "detached": 0})
+        self.assertEqual(ent_privacy.readers(project, "rt2"), {"live": 0, "detached": 0})
+
+    def test_disable_nickname(self):
+        script = [[{"id": "a", "x": 0, "y": 0, "type": "text_write", "params": [
+            {"id": "n", "x": 0, "y": 0, "type": "get_nickname", "params": [], "statements": []}, None], "statements": []}]]
+        project = {"objects": [{"script": json.dumps(script, separators=(",", ":"))}], "functions": []}
+        self.assertEqual(ent_privacy.disable_nickname(project), 1)
+        out = json.loads(project["objects"][0]["script"])
+        self.assertEqual(out[0][0]["params"][0]["type"], "text")
+        self.assertEqual(out[0][0]["params"][0]["params"], [""])
+        self.assertEqual(out[0][0]["params"][0]["id"], "n")  # ID·위치는 유지
 
     def test_sanitize_is_deterministic(self):
         pol = self.write_policy(GOOD_RULES)
