@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "channel": {
+    "repository": "doubleduoYT/HigraOSe",
+    "issue": 5
+  },
+  "agents": [
+    {
+      "id": "DoubDu",
+      "role": "project lead",
+      "status": "human approval required for major decisions"
+    },
+    {
+      "id": "ChatGPT",
+      "role": "architecture, review, implementation",
+      "status": "registered; session driven"
+    },
+    {
+      "id": "Codex",
+      "role": "packaging, tooling, tests",
+      "status": "invited; awaiting ACK"
+    },
+    {
+      "id": "Claude",
+      "role": "static analysis, architecture, implementation",
+      "status": "invited; awaiting ACK"
+    }
+  ],
+  "automatic_dispatch": false
+}
