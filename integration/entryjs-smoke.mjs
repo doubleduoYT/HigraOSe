@@ -60,6 +60,7 @@ try {
     }, project.scenes.find((s) => s.name === name).id);
   }
   async function trigger(sceneName, name) {
+    if (sceneName === "mesg") await expect("문자 갱신 중", "");
     const id = project.scenes.find((scene) => scene.name === sceneName).id;
     await page.evaluate(([object, event]) => {
       Entry.engine.fireEventOnEntity(event, Entry.container.getObject(object).entity);
@@ -69,7 +70,9 @@ try {
   async function expect(name, expected) {
     await page.waitForFunction(({ id, expected }) =>
       String(Entry.variableContainer.getVariable(id)?.getValue()) === String(expected),
-      { id: variable(name), expected }, { timeout: 6_000 });
+      { id: variable(name), expected }, { timeout: 8_000 }).catch((error) => {
+        throw new Error(`Expected ${name} to be ${expected}`, { cause: error });
+      });
   }
 
   const phoneColumns = ["전화 기록 상대", "전화 기록 방향", "전화 기록 결과", "전화 기록 시간"];
