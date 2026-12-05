@@ -155,6 +155,23 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual(ent_inspect.analyze(after)["summary"]["blocks"], 17691 - 6 + 3)
             self.assertEqual([f for f in ent_inspect.analyze(after)["findings"] if f["severity"] == "error"], [])
 
+    def test_phone_state_stage(self):
+        """전화 단계 상태 패치: 스크립트 변경 없음, 새 변수·리스트는 모두 로컬, 기존 변수는 그대로."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "phone.ent"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+                self.assertEqual(ent_patch.main(["apply", str(clean), str(out), "--patch", "phone-state"]), 0)
+            before, after = ent_inspect.load_project(clean), ent_inspect.load_project(out)
+            self.assertEqual([o["script"] for o in after["objects"]], [o["script"] for o in before["objects"]])
+            old = {v["id"]: v for v in before["variables"]}
+            new = [v for v in after["variables"] if v["id"] not in old]
+            self.assertEqual(len(new), 10)
+            self.assertTrue(all(not v.get("isCloud") and not v.get("isRealTime") and not v.get("object") for v in new))
+            self.assertTrue(all(old[v["id"]] == v for v in after["variables"] if v["id"] in old))
+            self.assertEqual(len(after["messages"]) - len(before["messages"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
