@@ -4,6 +4,8 @@
 
 ## 버전과 재현 방법
 
+아래 실험을 재현할 때 프로젝트 파일은 비공개 작업 공간에 둔다. 공개 정리본과 새 해시가 승인되기 전에는 추가 변환을 보류한다. 업스트림 하드링크 수정 검증에는 합성 tar만 사용한다. [개인정보 처리 #19](https://github.com/doubleduoYT/HigraOSe/issues/19)
+
 - [Tess f38c150](https://github.com/ddtt786/tess/tree/f38c1509e164c5cc836770297989983eaeb4aa90) v0.4.17, Node.js 24.22.3, pnpm 11.25.0. 고정 pnpm lockfile로 설치했고 의존성 lifecycle 스크립트는 실행하지 않았다.
 - 루트·CLI·디컴파일러는 패키지 메타데이터에 MIT, 컴파일러는 ISC로 표시된다. 루트 LICENSE는 확인되지 않았다. 포함된 Blockly와 EntryJS 4.0.22는 Apache-2.0이다. 배포나 포크 전에 패키지별 라이선스·고지와 원본 리소스 별도 권리를 확인해야 한다.
 - CLI에서 파서로 구문·의미를 검사하고, 컴파일러가 Entry 프로젝트 JSON과 에셋을 조립한다. 디컴파일러는 tar에서 프로젝트와 에셋을 읽어 Tess 소스를 만든다. 브라우저용 EntryJS 실행기와 PixiJS를 쓰는 TessVM이 있다. [상위 저장소 소스](https://github.com/ddtt786/tess/tree/f38c1509e164c5cc836770297989983eaeb4aa90/packages)
@@ -48,6 +50,8 @@ bash experiments/tess/roundtrip.sh /path/to/tess /path/to/original.ent /path/to/
 TESS_TRIALS=2 node experiments/tess/smoke.mjs /path/to/tess \
   /path/to/playwright/index.mjs /usr/bin/chromium /path/to/original-tree /path/to/rebuilt-tree
 ```
+
+이 표는 후보별 초기 동작을 기록한 것이며 런타임 간 성능을 비교하기에는 부적합하다. 재빌드로 표기된 네 실행은 소리 60개가 누락된 최초 변환본을 사용했다. 하드링크를 펼쳐 복구한 재빌드는 브라우저에서 실행하지 않았다.
 
 | 실행기와 입력 | 실행 준비 시간 | 클릭 후 시작 화면 해제 | 브라우저 rAF | JS 힙 |
 | --- | ---: | ---: | ---: | ---: |
