@@ -109,8 +109,11 @@ class Blocks:
         return self.block("repeat_basic", self.size(name), None, bodies=([self.delete(name, 1)],))
 
     def boot(self, *blocks):
-        self.ctx.add_thread(self.ctx.object("boot", "bg"),
-                            [self.block("when_run_button_click", None), *blocks])
+        # The original run handler switches scenes immediately. Run reset in
+        # that same thread before the jump so the engine cannot discard it.
+        _, _, _, script = self.ctx.find("fyfk4p5g", "start_scene")
+        self.ctx.expect(script.label == "boot › bg", "original boot transition changed")
+        self.ctx.insert("fyfk4p5g", list(blocks), after=False)
 
     def size(self, name):
         return self.block("length_of_list", None, self.var(name), None)
