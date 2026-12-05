@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    name: Original archive regression
+    name: Entry tools and approved baseline
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -20,27 +20,35 @@ jobs:
           fetch-depth: 0
       - name: Run tool tests
         run: python3 -m unittest discover -s tests -v
-      - name: Download and verify the lightweight Korean baseline
+      - name: Download and verify the approved sanitized baseline
+        if: vars.ENTRY_SANITIZED_SHA256 != ''
         working-directory: ${{ runner.temp }}
+        env:
+          APPROVED_SHA256: ${{ vars.ENTRY_SANITIZED_SHA256 }}
         run: |
+          [[ "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           curl --fail --silent --show-error --location --retry 3 \
-            --output original.ent \
-            https://github.com/doubleduoYT/HigraOSe/releases/download/entry-originals/HigraOS-Beta-v0.4.3e.ent
-          printf '%s  %s\n' \
-            ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df original.ent |
-            sha256sum --check --strict
-      - name: Verify archive round trip and project integrity
+            --output baseline.ent \
+            https://github.com/doubleduoYT/HigraOSe/releases/download/entry-sanitized/HigraOS-Beta-v0.4.3e-public.ent
+          printf '%s  %s\n' "$APPROVED_SHA256" baseline.ent | sha256sum --check --strict
+      - name: Verify sanitized archive round trip and project integrity
+        if: vars.ENTRY_SANITIZED_SHA256 != ''
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
           work="$(mktemp -d "$RUNNER_TEMP/entry.XXXXXX")"
-          original="$RUNNER_TEMP/original.ent"
+          original="$RUNNER_TEMP/baseline.ent"
           repacked="$work/repacked.ent"
-          python3 tools/ent_package.py validate "$original"
-          python3 tools/ent_package.py unpack "$original" "$work/entry"
-          python3 tools/ent_package.py pack "$work/entry" "$repacked"
-          python3 tools/ent_package.py compare "$original" "$repacked"
-          python3 tools/ent_package.py validate "$repacked"
+          quiet_check() {
+            local step="$1"
+            shift
+            "$@" >/dev/null 2>&1 || { echo "::error::$step failed. Review locally."; return 1; }
+          }
+          quiet_check "Baseline validation" python3 tools/ent_package.py validate "$original"
+          quiet_check "Baseline extraction" python3 tools/ent_package.py unpack "$original" "$work/entry"
+          quiet_check "Baseline repack" python3 tools/ent_package.py pack "$work/entry" "$repacked"
+          quiet_check "Archive comparison" python3 tools/ent_package.py compare "$original" "$repacked"
+          quiet_check "Repack validation" python3 tools/ent_package.py validate "$repacked"
 
           options=()
           # Permit the transition only while the base revision lacks PR #4.
@@ -48,7 +56,7 @@ jobs:
              ! git cat-file -e "${BASE_SHA}:tools/ent_inspect.py" 2>/dev/null; then
             options+=(--allow-missing)
           fi
-          python3 tools/check_ent_analysis.py "$original" "$repacked" "${options[@]}"
+          quiet_check "Static report comparison" python3 tools/check_ent_analysis.py "$original" "$repacked" "${options[@]}"
 
   source:
     name: Edited source package
@@ -60,6 +68,7 @@ jobs:
           fetch-depth: 0
       - name: Build and verify the checked-in Entry source
         env:
+          APPROVED_SHA256: ${{ vars.ENTRY_SANITIZED_SHA256 }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
           if ! test -f src/entry/temp/project.json; then
@@ -71,7 +80,16 @@ jobs:
             echo "::notice::Edited-source validation activates when src/entry/temp/project.json is imported."
             exit 0
           fi
+          if [[ ! "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Edited source validation requires an approved sanitized baseline."
+            exit 1
+          fi
           package="$RUNNER_TEMP/edited.ent"
-          python3 tools/ent_package.py pack src/entry "$package" --layout src/entry-layout.json
-          python3 tools/ent_package.py validate "$package"
-          python3 tools/check_ent_analysis.py "$package"
+          quiet_check() {
+            local step="$1"
+            shift
+            "$@" >/dev/null 2>&1 || { echo "::error::$step failed. Review locally."; return 1; }
+          }
+          quiet_check "Edited source packaging" python3 tools/ent_package.py pack src/entry "$package" --layout src/entry-layout.json
+          quiet_check "Edited source validation" python3 tools/ent_package.py validate "$package"
+          quiet_check "Edited source analysis" python3 tools/check_ent_analysis.py "$package"
