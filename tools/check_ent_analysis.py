@@ -26,7 +26,12 @@ def main():
             [sys.executable, str(inspector), str(path), "--strict", "--json"],
             encoding="utf-8",
         )
-        return json.dumps(json.loads(output), ensure_ascii=False, sort_keys=True)
+        data = json.loads(output)
+        archive = data.get("archive")
+        if isinstance(archive, dict):
+            for field in ("path", "sha256", "bytes"):
+                archive.pop(field, None)
+        return json.dumps(data, ensure_ascii=False, sort_keys=True)
 
     try:
         original = report(args.original)

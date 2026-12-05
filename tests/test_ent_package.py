@@ -160,8 +160,11 @@ class StaticAnalysisTests(unittest.TestCase):
         inspector = self.root / "ent_inspect.py"
         inspector.write_text(
             """import json, sys
-reports = {"original": {"a": 1, "b": [2]}, "repacked": {"b": [2], "a": 1},
-           "different": {"b": [3], "a": 1}}
+reports = {
+    "original": {"a": 1, "archive": {"sha256": "original", "bytes": 10, "hardlinks": 2}},
+    "repacked": {"archive": {"hardlinks": 2, "bytes": 12, "sha256": "repacked"}, "a": 1},
+    "different": {"a": 1, "archive": {"sha256": "original", "bytes": 10, "hardlinks": 3}},
+}
 print(json.dumps(reports[sys.argv[1]]))
 """,
             encoding="utf-8",

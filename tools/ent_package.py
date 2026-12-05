@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 from itertools import islice
+import ntpath
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -21,6 +22,7 @@ MAX_PROJECT = 16 * CHUNK
 MAX_MEMBERS = 20_000
 PROJECT = "temp/project.json"
 BUILTIN = "./bower_components/entry-js/images/"
+is_reserved = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
 
 
 class PackageError(ValueError):
@@ -48,7 +50,7 @@ def member_path(name):
         parts[0] != "temp"
         or any(part in {"", ".", ".."} for part in parts)
         or re.search(r'[\\:*?"<>|\x00-\x1f\x7f]', name)
-        or any(part.endswith((".", " ")) or PureWindowsPath(part).is_reserved() for part in parts)
+        or any(part.endswith((".", " ")) or is_reserved(part) for part in parts)
         or len(name.encode("utf-8")) > 1024
         or len(parts) > 32
     ):
@@ -131,7 +133,7 @@ def unpack(source, destination):
         # Reserve the name without replacing an existing destination.
         destination.mkdir()
         try:
-            tree.replace(destination)
+            (tree / "temp").rename(destination / "temp")
         except OSError:
             destination.rmdir()
             raise
