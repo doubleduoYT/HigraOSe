@@ -19,7 +19,8 @@ def apply(ctx):
     from ent_patch import iter_blocks  # noqa: E402
 
     acc = ctx.variable("accList")
-    ctx.expect(acc.get("variableType") == "list" and acc.get("isCloud"), "accList가 클라우드 리스트가 아님")
+    # 원본에서는 클라우드 리스트, 정리본(cloud: local)에서는 로컬 리스트다. 어느 쪽이든 쓰기 블록을 지운다.
+    ctx.expect(acc.get("variableType") == "list", "accList가 리스트가 아님")
 
     block, _, _, s = ctx.find(COLLECT_IF, "_if")
     ctx.expect(s.label == "welcome › startButton", "수집 블록 위치가 다름")
