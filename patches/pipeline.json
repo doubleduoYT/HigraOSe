@@ -52,14 +52,18 @@
       "issues": [
         22
       ],
-      "patches": []
+      "patches": [
+        "phone-state"
+      ]
     },
     {
       "name": "messages",
       "issues": [
         23
       ],
-      "patches": []
+      "patches": [
+        "messages-state"
+      ]
     }
   ]
 }
