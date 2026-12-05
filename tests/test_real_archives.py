@@ -38,7 +38,7 @@ SANITIZED = {
 }
 
 # 위 0.4.3e 정리본에 patches/ 를 모두 적용한 결과 (후보, 엔트리 실행 미검증)
-SHELL_PATCHED = "5f9d001910c02412e54998997dd83fdbb4a1b32e93c2e40d80a4af852e50240e"
+SHELL_PATCHED = "dbdc06504dff401a39417a92f3a07a3b945c9a9f57703f1b1564a0f6bbba6f8d"
 
 ARCHIVES = os.environ.get("HIGRAOS_ARCHIVES")
 BASELINE = "HigraOS-Beta-v0.4.3e.ent"
