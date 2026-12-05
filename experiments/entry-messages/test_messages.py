@@ -24,3 +24,20 @@ class MessagesTests(unittest.TestCase):
         self.assertFalse(inbox.delete(other))
         self.assertTrue(inbox.delete(system))
         self.assertEqual(inbox.items[0].timestamp, 5)
+
+
+    def test_close_retention_and_exact_delete(self):
+        inbox = Inbox()
+        inbox.open("sim-info")
+        inbox.close()
+        self.assertIsNone(inbox.send("draft", 1))
+        for time in range(65):
+            self.assertIsNotNone(inbox.add("sim-info", "peer", "same\r\nline", time))
+        self.assertEqual(inbox.unread("sim-info"), 60)
+        self.assertEqual(inbox.items[0].text, "same\nline")
+        self.assertEqual(inbox.items[0].id, 6)
+        inbox.open("sim-info")
+        self.assertEqual(inbox.unread("sim-info"), 0)
+        self.assertTrue(inbox.delete(10))
+        self.assertEqual(len(inbox.items), 59)
+        self.assertIsNone(inbox.send("😀" * 121, 0))
