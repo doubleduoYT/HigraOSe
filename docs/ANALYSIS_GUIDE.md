@@ -8,7 +8,7 @@
 원본 보관·추출·왕복 검증은 [docs/entry-project.md](entry-project.md)(Codex, PR #2)와
 [archives/README.md](../archives/README.md)(ChatGPT, PR #3)를 따른다. 이 문서는 그 다음 단계인 **구조 분석**만 다룬다.
 
-1. 기준 원본은 HigraOS Beta v0.4.3e (README 기준 계획, DoubDu 확정 필요).
+1. 기준 원본은 HigraOS Beta v0.4.3e compact (36,619,073 bytes). Release `entry-originals`에서 받는다.
 2. 원본 `.ent`의 SHA-256이 `archives/README.md`의 값과 일치하는지 먼저 확인한다. 원본 바이트는 절대 수정하지 않는다.
    분석은 로컬 복사본으로도 가능하다.
 3. 기준 리포트를 만든다 (원본을 디스크에 풀지 않고 `project.json`만 메모리에서 읽음):
@@ -21,6 +21,19 @@
    리포트에는 장면·오브젝트·신호·변수 이름이 들어가므로, 커밋 전에 공개 범위를 DoubDu에게 확인한다.
 
    이후 원본이 바뀔 때마다 리포트를 다시 만들어 diff를 PR에 첨부한다.
+
+## 0.5 도구 요약 (실제 원본 6개로 보정됨)
+
+| 명령 | 용도 |
+|---|---|
+| `python3 tools/ent_inspect.py X.ent` | 요약·장면·신호·변수·복제·점검 리포트 (Markdown) |
+| `python3 tools/ent_inspect.py --compare A.ent B.ent ...` | 버전별 규모 비교표 |
+| `python3 tools/ent_inspect.py --strict X.ent` | error 점검 결과가 있으면 종료 코드 2 (CI용) |
+| `python3 tools/ent_dump.py X.ent [--scene S] [--object O]` | 이름을 풀어 쓴 의사코드. 두 버전의 덤프를 diff하면 블록 단위 변경을 볼 수 있다 |
+| `HIGRAOS_ARCHIVES=<dir> python3 -m unittest discover -s tests` | Release 원본으로 실제 검증 테스트 실행 (없으면 skip) |
+
+- 합성 테스트(`tests/test_ent_inspect.py`, `tests/test_ent_dump.py`)는 형식 규칙만 검증한다. 실제 원본의 결과값은 `tests/test_real_archives.py`만 검증한다.
+- 리포트와 덤프에는 리스트 값을 넣지 않는다. 클라우드 리스트는 개수만 표시한다. 그래도 장면·변수 이름은 들어가므로 커밋 전에 공개 범위를 확인한다.
 
 ## 1. 정적 분석 (도구)
 
@@ -82,8 +95,8 @@
 
 ## 5. 산출물 체크리스트
 
-- [ ] `docs/reports/baseline.md` / `.json`
-- [ ] `ARCHITECTURE.md` 모든 `❓` 항목 해소 또는 사유 기록
-- [ ] `DESIGN.md` 디자인 토큰(색/폰트/크기) 실측값
-- [ ] `KNOWN_ISSUES.md` 재현 절차가 있는 버그 목록
-- [ ] 개선 작업별 GitHub Issue
+- [ ] `docs/reports/baseline.md` / `.json` (공개 범위 결정 대기, 로컬에서는 생성 완료)
+- [x] `ARCHITECTURE.md` 정적 분석 결과 반영
+- [x] `DESIGN.md` 디자인 토큰(색/폰트/크기) 실측값
+- [x] `KNOWN_ISSUES.md` 정적 버그 목록 (런타임 재현은 `docs/RUNTIME_MATRIX.md`)
+- [x] 개선 작업별 GitHub Issue
