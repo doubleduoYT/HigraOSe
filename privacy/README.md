@@ -93,7 +93,10 @@ python3 tools/ent_privacy.py verify   originals/X.ent out/X-public.ent --policy 
 ## 6. 동작 패치 (데이터 정리와 분리)
 
 - 공개판에서 welcome › startButton의 `add_value_to_list(get_nickname(), @accList)`를 끈다. 0.4.x에서 클라우드에 쓰는 블록은 이것뿐이다(정적).
-- 구현은 별도 PR(셸 수정과 같은 패치 방식)에서 한다. 정리본 + 패치 결과도 `verify`/`ent_inspect`로 확인한다.
+- 구현: `patches/060_ki017_no_nickname_collection.py` (`tools/ent_patch.py`). 블록 6개(`_if` 하나)를 지운다. 패치 뒤 클라우드·실시간 변수에 쓰는 블록은 0개다(정적, `tests/test_real_archives.py`).
+- welcome의 "{닉네임}님, 반가워요!" 표시는 화면에만 쓰고 저장하지 않으므로 그대로 둔다.
+- `accList` 리스트 정의는 남긴다(값은 정리본에서 비어 있음). 정의 삭제는 구조 변경이라 DoubDu 결정.
+- 🧪 엔트리에서 로그인·비로그인 상태로 시작 버튼을 눌러 클라우드 리스트가 바뀌지 않는지 확인 (RUNTIME_MATRIX B3).
 
 ## 7. 하지 않는 것
 

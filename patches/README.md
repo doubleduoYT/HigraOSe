@@ -19,6 +19,7 @@ python3 tools/ent_dump.py out/HigraOS-patched.ent --scene shell      # 기본으
 | `030_ki005_keyboard_modifiers.py` | #9 | Caps Lock 토글 키 38 → 20. 숫자·기호 키는 `shifted` 대신 `Shift`를 읽어서 Caps Lock이 글자에만 적용 | E6, E12, E13 |
 | `040_ki008_lock_command.py` | #12 | 셸 `lock` → #lock (잠금 해제 → home), `logout` → #welcome 유지. help 문구 분리 | C4 |
 | `050_ki006_dedupe_and_version.py` | #10 | 도달할 수 없는 중복 `help`/`whoami`/`id`/`hostname`/`uname` 분기 제거(출력 변화 없음). 새 로컬 변수 `OS 버전` 하나로 reboot·neofetch·uname 버전 표기 | E2, B7 |
+| `060_ki017_no_nickname_collection.py` | #19 | 동작 패치: 시작 버튼이 닉네임을 클라우드 `accList`에 추가하는 블록 삭제 (패치 뒤 클라우드·실시간 쓰기 블록 0개, 정적). 닉네임 인사 표시는 유지 | B3 |
 
 ## 패치 작성 규칙
 

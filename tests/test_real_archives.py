@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -37,7 +38,9 @@ SANITIZED = {
     "HigraOS-Beta-v0.4.3e.ent": "6a5ed9e4278ec1599775bc119ec5291adb0d4d156b136d3193eec249b0097da3",
 }
 
-# 위 0.4.3e 정리본에 patches/ 를 모두 적용한 결과 (후보, 엔트리 실행 미검증)
+SHELL_PATCH_ARGS = [a for p in ("ki004-mobile-shell-input", "ki009-debug-overlay", "ki005-keyboard-modifiers",
+                                 "ki008-lock-command", "ki006-dedupe-and-version") for a in ("--patch", p)]
+# 위 0.4.3e 정리본에 셸 패치 5개를 적용한 결과 (후보, 엔트리 실행 미검증)
 SHELL_PATCHED = "5f9d001910c02412e54998997dd83fdbb4a1b32e93c2e40d80a4af852e50240e"
 
 ARCHIVES = os.environ.get("HIGRAOS_ARCHIVES")
@@ -136,7 +139,7 @@ class RealArchiveTest(unittest.TestCase):
             for i in range(2):
                 out = Path(tmp) / f"patched{i}.ent"
                 with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out)]), 0)
+                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out)] + SHELL_PATCH_ARGS), 0)
                 outs.append(out)
             digest = hashlib.sha256(outs[0].read_bytes()).hexdigest()
             self.assertEqual(digest, hashlib.sha256(outs[1].read_bytes()).hexdigest())  # 결정적
@@ -158,6 +161,30 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual(sorted(diff), sorted(["디버그 모드", "OS 버전"]))
             self.assertEqual({k: v for k, v in after.items() if k not in ("objects", "functions", "variables")},
                              {k: v for k, v in before.items() if k not in ("objects", "functions", "variables")})
+
+    def test_nickname_collection_patch(self):
+        """동작 패치: accList 쓰기 블록 제거. 클라우드에 쓰는 블록이 0개가 되는지 정적으로 확인."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "out.ent"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+                self.assertEqual(ent_patch.main(["apply", str(clean), str(out), "--patch", "ki017-no-nickname-collection"]), 0)
+            before, after = ent_inspect.load_project(clean), ent_inspect.load_project(out)
+            changed = {o["name"] for o, b in zip(after["objects"], before["objects"]) if o["script"] != b["script"]}
+            self.assertEqual(changed, {"startButton"})
+            self.assertEqual(after["variables"], before["variables"])
+            cloud = {v["id"] for v in after["variables"] if v.get("isCloud") or v.get("isRealTime")}
+            writes = 0
+            for src in [o["script"] for o in after["objects"]] + [f["content"] for f in after["functions"]]:
+                for th in json.loads(src):
+                    for b, _, _ in ent_patch.iter_blocks(th):
+                        if b["type"] in ("add_value_to_list", "insert_value_to_list", "change_value_list_index",
+                                         "remove_value_from_list", "set_variable", "change_variable") and cloud & {
+                                p for p in b["params"] if isinstance(p, str)}:
+                            writes += 1
+            self.assertEqual(writes, 0)
+            self.assertEqual(ent_inspect.analyze(after)["summary"]["blocks"], 17691 - 6)
 
 
 if __name__ == "__main__":
