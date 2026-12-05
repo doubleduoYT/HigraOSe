@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 const [upstream, playwright, chromiumPath, root, previews] = process.argv.slice(2);
-if (!root) throw new Error("usage: node entryjs-smoke.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
+if (!root) throw new Error("usage: node entryjs-system.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
 const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
 const { serveProject } = await local(upstream, "packages/player/index.ts");
 const { chromium } = await local(".", playwright);
@@ -49,7 +49,7 @@ try {
   const pageErrors = [];
   page.on("pageerror", () => pageErrors.push(true));
   page.on("console", (event) => {
-    if (event.text().includes("Runtime Error: 문자") || event.text().includes("Runtime Error: 전화")) {
+    if (/Runtime Error/.test(event.text())) {
       pageErrors.push(true);
     }
   });
@@ -184,7 +184,12 @@ try {
   }
   const final = await growth();
   console.log(`Boot scratch rows: ${initial} -> ${final}; browser JS heap bytes: ${firstHeap} -> ${await heap()}`);
-  if (!missing) assert.equal(initial, final);
+  if (!missing) {
+    assert.equal(initial, final);
+    assert.equal(pageErrors.length, 0, "unexpected Entry runtime errors");
+  }
+  // Legacy runs reproduce known defects; do not mark them regression passes.
+  console.log(`Runtime error events: ${pageErrors.length}`);
 } finally {
   await browser.close();
   await server.close();
