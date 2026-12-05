@@ -184,7 +184,7 @@ def member_digest(path: Path) -> dict:
     return {"dirs": dirs, "content": content, "link_groups": sorted(sorted(g) for g in groups.values())}
 
 
-def write_archive(src: Path, dest: Path, project_bytes: bytes) -> None:
+def write_archive(src: Path, dest: Path, project_bytes: bytes, *, assets=None) -> None:
     if os.path.lexists(dest):
         raise PrivacyError(f"출력 파일이 이미 있음: {dest}")
     if dest.resolve() == src.resolve():
@@ -194,7 +194,9 @@ def write_archive(src: Path, dest: Path, project_bytes: bytes) -> None:
         out = Path(tmp) / "out.ent"
         with out.open("xb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as gz, \
                 tarfile.open(fileobj=gz, mode="w|", format=tarfile.GNU_FORMAT) as tar:
+            names = set()
             for m, data in iter_members(src):
+                names.add(m.name)
                 info = m  # 원본 헤더(이름·모드·시각·소유자)를 그대로 유지
                 if m.name == PROJECT:
                     info.size = len(project_bytes)
@@ -203,6 +205,22 @@ def write_archive(src: Path, dest: Path, project_bytes: bytes) -> None:
                     tar.addfile(info, io.BytesIO(data or b""))
                 else:
                     tar.addfile(info)
+            for name, data in (assets or {}).items():
+                _check_name(name)
+                if name in names:
+                    raise PrivacyError("추가 리소스 경로 충돌")
+                parts = name.split("/")
+                for depth in range(1, len(parts)):
+                    directory = "/".join(parts[:depth])
+                    if directory not in names:
+                        folder = tarfile.TarInfo(directory)
+                        folder.type = tarfile.DIRTYPE
+                        folder.mode = 0o755
+                        tar.addfile(folder)
+                        names.add(directory)
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
         os.link(out, dest)
 
 

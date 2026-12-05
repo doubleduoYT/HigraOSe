@@ -1,46 +1,44 @@
-# 공개 후보 생성 순서 (Phase 2 Integration)
+# Canonical private Entry build
 
+The single pipeline is `tools/ent_patch.py pipeline` with `patches/pipeline.json`. It uses #30's shared policy and the data-only SHA-256 `ea9c25f07bbf13d67c3c3624656291e18adaa3443dbd5cadbe4d102fe94dae59`. The prior separate Codex orchestration in #7 is superseded by this path once integrated. Preserve it in the earlier branch as handoff history.
+
+```sh
+umask 077
+python3 tools/ent_sanitize.py /private/original.ent privacy/policy.json /private/data-only.ent
+python3 tools/ent_privacy.py verify /private/original.ent /private/data-only.ent --policy privacy/policy.json
+python3 tools/ent_patch.py pipeline /private/data-only.ent /private/new-candidate-dir \
+  --ringtone /private/HG-Incoming-Call.mp3
+for candidate in /private/new-candidate-dir/*.ent; do
+  python3 tools/ent_inspect.py "$candidate" --strict --json >/dev/null
+  python3 tools/ent_package.py validate "$candidate"
+done
 ```
-원본 (비공개 보관, 수정 안 함)
-  └─ Codex tools/ent_sanitize.py + privacy/policy.json         ← 생성: Codex
-       └─ baseline  HigraOS-Beta-v0.4.3e-public.ent             ← 검증: Claude ent_privacy verify
-            ├─ privacy         001, 002                 (#19)
-            ├─ shell           010, 015, 020–050        (#8 #13 #9 #12 #10, PR #26, #29)
-            ├─ communications  070 공유 가상 연락처      (#17, PR #28)
-            ├─ phone           200 상태 (UI 210·로직 220 예정)  (#22)
-            └─ messages        300 상태 (UI 310·로직 320 예정)  (#23)
+
+The input SHA and all registered patch IDs are checked before generating output. The manifest lists the cumulative privacy, shell, contacts, phone and messages files plus independently testable stage files. Phone and messages each apply contacts to their independent files. The cumulative file is `05-messages.ent`. A missing, unexpected or failing patch does not produce a complete candidate directory. Publish neither source nor candidates before approval. Never reuse a project saved after an interactive session as the release candidate. Generate a fresh archive using the pinned pipeline.
+
+## Runtime
+
+Unpack the private cumulative archive with `ent_package.py`, and use the pinned Tess checkout `f38c1509e164c5cc836770297989983eaeb4aa90` only as a local EntryJS 4.0.22 player. The candidate code is native Entry. The smoke test supplies fixed player dependencies, routes project data only to loopback, and blocks app API traffic. It exercises native scene events and modal input with synthetic content. It does not exercise official editor file import, physical pointer hitboxes or re-save.
+
+```sh
+node integration/entryjs-smoke.mjs /path/to/pinned-tess /path/to/playwright/index.mjs \
+  /usr/bin/chromium /private/unpacked-candidate
 ```
 
-| 항목 | 값 |
-|---|---|
-| 원본 SHA-256 | `ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df` |
-| baseline (Codex `571e881` 출력, 후보) | `ea9c25f07bbf13d67c3c3624656291e18adaa3443dbd5cadbe4d102fe94dae59` |
-| baseline `ent_privacy verify` | OK (남은 값 0, 멤버 동일). `ent_privacy` 참조 출력과 `project.json` 바이트 동일 |
+Official Offline 2.1.37 has no attached Linux binary on GitHub; the upstream package defines Windows/macOS packaging and the official download page did not advertise Linux. Use a supported Windows/macOS host for #18 offline import/re-save, or evaluate a separate Linux source build. #18 still needs layout, hitboxes, modal cancellation during navigation, timeout duration and visuals, audio interaction, and saved-state checks. Incoming calls use HG OS 2 Beta v2.0.6’s existing `HG Incoming Call (1).mp3`. Only the SHA-pinned asset is injected at the phone stage. The build requires that file locally. Both apps remain local and the existing music service and transition animation are preserved.
 
-`ent_patch.py pipeline`은 입력 해시가 `pipeline.json`의 baseline과 다르면 멈춘다.
+The new app patches use the #31/#32 state schemas and one #28 catalog. Contact fields become parallel local ID, number, and label lists. The native contract uses history caps of 20 calls and 100 messages, with a 100-unit message length limit from the Claude design. Phone status and recent outcome are rendered; messenger shows the selected conversation and one navigable message bubble at a time. Older experimental Python hooks remain on their branches.
 
-## 단계별로 따로 검증하기
+## Previous validated build (before the first user test)
 
-`pipeline`은 `OUTDIR`에 다음을 만든다:
+| Stage | Cumulative SHA-256 | Independent SHA-256 |
+| --- | --- | --- |
+| privacy | `95726964dc2148dbd8fd33136f939fe63819f465dbd96540dc8a6359c2f8f31a` | `95726964dc2148dbd8fd33136f939fe63819f465dbd96540dc8a6359c2f8f31a` |
+| shell | `75d0d6919f88b3f752b1ce6e0388e3eb6a0d5d1cddfc91b8d8c42e4db3bc5b86` | `ec2ab99e7e6b0dbf8f86b194922dcab2d9d8c7f95c64b65f6af449aa9cdde367` |
+| communications | `1e4d28ddbd69b31ce1f954cc5fd7964b8dc47e9fa0b69270570a81cabb4796c3` | `184062a105ae8b9f1c280605952b9da3cdebcb65869682b1ee2cd06012c3a50a` |
+| phone | `722a6114ed4d0126ff7cef3416f7283dc8f1e3d9acbd906363676df33c8d2bec` | `42f3f50802d2fd033590c9ea7f077ad5dce7e9594513f32a77acd9973d47990d` |
+| messages | `fa472051c6025ee0a8ee1a21196bda82aa7e48391a963f3a7ed42a0a381236cb` | `87c0d71d586f8d0e31c48cfee14801b6b993189e4fd35e53b6dabbb039595f3d` |
 
-- `NN-<단계>.ent`: 앞 단계까지 누적한 결과. 마지막 파일이 통합 후보다.
-- `only-<단계>.ent`: baseline에 그 단계만 적용한 결과. 단계 하나만 떼어 엔트리에서 확인할 때 쓴다.
-- `manifest.json`: 단계별 패치 ID, 입력·출력 SHA-256, 변경 수. 값은 없다.
+Strict block/reference checks and package resource validation passed on all 10 archives. The full candidate produced the same bytes when built through the pipeline or by applying the complete ordered patch set once. EntryJS passed simulated incoming/answer/end, outgoing acceptance, compose/send, page navigation, deletion, leaving a conversation, simulated reception, and marking it read. External fonts were blocked in the isolated browser check. This is a private test candidate, pending official editor validation and approval.
 
-| 단계 | 정적 확인 | 런타임 확인 (RUNTIME_MATRIX) |
-|---|---|---|
-| privacy | 원본 기준 클라우드·실시간 쓰기 0, 바뀐 오브젝트 2개 | B3 |
-| shell | 바뀐 곳은 shell 오브젝트 4개 + `셸 명령 실행` | C4, E1, E2, E6, E11–E15 |
-| phone | 상태 패치(200): 스크립트 변경 0, 새 변수·리스트 모두 로컬 | (UI·로직 패치 뒤 추가) |
-| messages | 상태 패치(300): 같음 | (UI·로직 패치 뒤 추가) |
-
-## 엔트리 재가져오기·실행용 후보 만들기 (#18)
-
-1. 비공개 폴더에서 `umask 077`. 원본은 Release `entry-originals`에서 받고 SHA-256을 확인한다.
-2. Codex: `python3 tools/ent_sanitize.py ORIGINAL.ent privacy/policy.json baseline.ent`, `sha256sum baseline.ent`가 위 baseline 값과 같은지 확인한다.
-3. Claude 또는 누구나: `python3 tools/ent_privacy.py verify ORIGINAL.ent baseline.ent --policy privacy/policy.json`이 `"ok": true`인지 확인한다.
-4. `python3 tools/ent_patch.py pipeline baseline.ent candidates/`, 그다음 `python3 tools/ent_inspect.py --strict candidates/*.ent`.
-5. 엔트리 오프라인 편집기에서 `only-*.ent`와 마지막 누적 파일을 각각 불러오고, RUNTIME_MATRIX 해당 행을 채운다.
-   - 결과에 파일 이름과 SHA-256(manifest 값)을 같이 적는다.
-   - 실제 클라우드 쓰기와 로그인 계정은 쓰지 않는다.
-6. 후보 파일, 덤프, 원본은 커밋·공개하지 않는다. 공개는 DoubDu 승인 뒤 Codex가 한다.
+For the first user test see [USERTEST.md](../integration/USERTEST.md). Extract the ringtone privately from the original HG OS 2 archive at the path pinned in pipeline.json. Do not add the original archive or standalone media to Git. Run `python3 tools/verify_usertest.py /private/data-only.ent /private/new-candidate-dir/05-messages.ent` to check fresh state and compare existing scenes, assets and unrelated scripts.
