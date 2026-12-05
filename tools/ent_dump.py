@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""ent_dump — 엔트리 블록 스크립트를 읽을 수 있는 의사코드 텍스트로 출력한다.
+
+    python3 tools/ent_dump.py HigraOS.ent                       # 전체
+    python3 tools/ent_dump.py HigraOS.ent --scene shell          # 장면 하나
+    python3 tools/ent_dump.py HigraOS.ent --object MusicService  # 이름이 같은 오브젝트 전부
+    python3 tools/ent_dump.py HigraOS.ent -o dump.txt
+
+용도
+- 사람이 블록 코드를 리뷰하기 위한 '파생 뷰'다. 패키징 입력으로 쓰지 않는다.
+- 두 버전의 덤프를 diff 하면 블록 단위 변경을 줄 단위로 볼 수 있다.
+
+표기
+- 블록: `타입(인자, ...)`, 문장 블록 안쪽은 들여쓰기
+- ID 는 이름으로 바꿔 표시: 변수 `$이름`, 리스트 `@이름`, 신호 `!이름`, 장면 `#이름`,
+  오브젝트 `&이름`, 소리 `♪이름`, 모양 `▣이름`, 함수 호출 `call 함수이름(...)`
+- 숫자/문자 블록은 리터럴로, 변수 읽기는 `$이름`으로 줄여 표시
+- 블록 좌표(x, y)와 블록 ID 는 출력하지 않는다 (diff 잡음 제거)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ent_inspect import _function_name, load_project, parse_script  # noqa: E402
+
+
+class Names:
+    def __init__(self, project: dict) -> None:
+        self.map: dict[str, str] = {}
+        for s in project.get("scenes") or []:
+            self.map[s["id"]] = f"#{s.get('name', '')}"
+        for m in project.get("messages") or []:
+            self.map[m["id"]] = f"!{m.get('name', '')}"
+        for o in project.get("objects") or []:
+            self.map[o["id"]] = f"&{o.get('name', '')}"
+            sprite = o.get("sprite") or {}
+            for p in sprite.get("pictures") or []:
+                if p.get("id"):
+                    self.map.setdefault(p["id"], f"▣{p.get('name', '')}")
+            for snd in sprite.get("sounds") or []:
+                if snd.get("id"):
+                    self.map.setdefault(snd["id"], f"♪{snd.get('name', '')}")
+        for v in project.get("variables") or []:
+            sigil = "@" if v.get("variableType") == "list" else "$"
+            self.map[v["id"]] = f"{sigil}{v.get('name', '')}"
+        self.funcs = {f["id"]: (_function_name(f).strip() or f["id"]) for f in project.get("functions") or []}
+
+    def resolve(self, s: str) -> str:
+        return self.map.get(s, s)
+
+
+def render_value(p: Any, names: Names) -> str:
+    if p is None:
+        return "_"
+    if isinstance(p, dict) and "type" in p:
+        return render_expr(p, names)
+    if isinstance(p, str):
+        resolved = names.resolve(p)
+        return resolved if resolved != p else json.dumps(p, ensure_ascii=False)
+    if isinstance(p, list):
+        return "[" + ", ".join(render_value(x, names) for x in p) + "]"
+    return json.dumps(p, ensure_ascii=False)
+
+
+def render_expr(block: dict, names: Names) -> str:
+    btype = block.get("type", "?")
+    params = [p for p in (block.get("params") or [])]
+    if btype in ("number", "text", "angle") and params:
+        v = params[0]
+        return str(v) if btype != "text" else json.dumps(v, ensure_ascii=False)
+    if btype == "True":
+        return "true"
+    if btype == "False":
+        return "false"
+    if btype == "get_variable" and params and isinstance(params[0], str):
+        return names.resolve(params[0])
+    if btype.startswith("func_"):
+        fid = btype[5:]
+        args = ", ".join(render_value(p, names) for p in params if p is not None)
+        return f"call {names.funcs.get(fid, fid)}({args})"
+    if btype.startswith("stringParam_") or btype.startswith("booleanParam_"):
+        return f"arg:{btype.split('_', 1)[1]}"
+    args = ", ".join(render_value(p, names) for p in params if p is not None)
+    return f"{btype}({args})"
+
+
+def render_thread(thread: list[dict], names: Names, indent: int = 0) -> list[str]:
+    lines: list[str] = []
+    pad = "    " * indent
+    for block in thread:
+        if not isinstance(block, dict):
+            continue
+        lines.append(pad + render_expr(block, names))
+        stmts = block.get("statements") or []
+        for i, stmt in enumerate(stmts):
+            if not isinstance(stmt, list):
+                continue
+            if i > 0:
+                lines.append(pad + "else:" if block.get("type") == "if_else" else pad + f"--- {i}:")
+            lines.extend(render_thread(stmt, names, indent + 1) or [pad + "    (비어 있음)"])
+    return lines
+
+
+def dump(project: dict, scene: str | None = None, obj: str | None = None) -> str:
+    names = Names(project)
+    scenes = {s["id"]: s.get("name", "") for s in project.get("scenes") or []}
+    out: list[str] = []
+    for o in project.get("objects") or []:
+        sname = scenes.get(o.get("scene"), o.get("scene"))
+        if scene and sname != scene:
+            continue
+        if obj and o.get("name") != obj:
+            continue
+        threads = parse_script(o.get("script"))
+        out.append(f"=== [{sname}] {o.get('name')} ({o.get('objectType')}, id={o.get('id')}, 스레드 {len(threads)})")
+        for i, th in enumerate(threads, 1):
+            out.append(f"--- 스레드 {i}")
+            out.extend(render_thread(th, names, 1))
+        out.append("")
+    if not scene and not obj:
+        for f in project.get("functions") or []:
+            out.append(f"=== [함수] {names.funcs.get(f['id'])} (id={f['id']})")
+            for th in parse_script(f.get("content")):
+                out.extend(render_thread(th, names, 1))
+            out.append("")
+    return "\n".join(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="엔트리 스크립트 의사코드 덤프")
+    ap.add_argument("path", type=Path)
+    ap.add_argument("--scene", help="장면 이름으로 필터")
+    ap.add_argument("--object", help="오브젝트 이름으로 필터")
+    ap.add_argument("-o", "--output", type=Path)
+    args = ap.parse_args(argv)
+    try:
+        project = load_project(args.path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"오류: {exc}", file=sys.stderr)
+        return 1
+    text = dump(project, args.scene, args.object)
+    if args.output:
+        args.output.write_text(text + "\n", encoding="utf-8")
+    else:
+        sys.stdout.write(text + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

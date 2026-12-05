@@ -1,8 +1,9 @@
 """ent_inspect 단위 테스트.
 
-주의: 아래 픽스처는 엔트리 project.json 의 일반적인 형태를 본떠 손으로 만든
-'합성' 데이터다. HigraOSe 원본에서 추출한 것이 아니다. 원본 .ent 가 저장소에
-들어오면 실제 파일로 회귀 테스트를 추가할 것.
+[합성 데이터 테스트] 아래 픽스처는 손으로 만든 데이터다. HigraOSe 원본에서
+추출한 것이 아니며 프로젝트 동작을 검증하지 않는다. 도구 로직만 검증한다.
+블록 파라미터 배치(params 위치)는 실제 원본 6개에서 확인한 형태를 따른다.
+실제 원본 검증은 tests/test_real_archives.py 참고.
 
     python3 -m unittest discover -s tests
 """
@@ -138,6 +139,81 @@ class EntInspectTest(unittest.TestCase):
             self.assertEqual(ent_inspect.main([str(pj), "--strict", "-o", str(out)]), 2)
             pj.write_text(json.dumps(make_project()), encoding="utf-8")
             self.assertEqual(ent_inspect.main([str(pj), "--strict", "-o", str(out)]), 0)
+
+    def test_read_write_classification(self):
+        v = self.report["variables"]
+        self.assertGreater(v["vBoot"]["writes"], 0)
+        self.assertEqual(v["lLog"]["reads"], 0)  # add_value_to_list 만 있음
+        msgs = " ".join(f["message"] for f in self.report["findings"])
+        self.assertIn("'syslog'(lLog): 값을 쓰기만 하고", msgs)
+
+    def test_new_findings(self):
+        project = make_project()
+        # 이벤트 없는 스레드, 비어 있는데 읽기만 하는 리스트, 클라우드 리스트
+        desk = json.loads(project["objects"][1]["script"])
+        desk.append([blk("move_x", [blk("number", ["1"])])])
+        desk.append([blk("when_scene_start"), blk("set_variable", ["vBoot", blk("length_of_list", ["lEmpty"])])])
+        project["objects"][1]["script"] = json.dumps(desk)
+        project["variables"].append({"id": "lEmpty", "name": "empty", "variableType": "list",
+                                     "object": None, "array": []})
+        project["variables"].append({"id": "lCloud", "name": "acc", "variableType": "list",
+                                     "object": None, "isCloud": True, "array": [{"data": "secret"}]})
+        report = ent_inspect.analyze(project)
+        msgs = " ".join(f["message"] for f in report["findings"])
+        self.assertIn("이벤트 블록 없이 시작하는 스레드 1개", msgs)
+        self.assertIn("'empty'(lEmpty): 비어 있는데 읽기만 함", msgs)
+        self.assertIn("클라우드 list 'acc'", msgs)
+        self.assertNotIn("secret", json.dumps(report, ensure_ascii=False))  # 클라우드 값은 출력 금지
+
+    def test_duplicate_scripts_ignore_resource_ids(self):
+        project = make_project()
+        script = [[blk("when_scene_start")] + [blk("move_x", [blk("number", ["1"])])] * 5
+                  + [blk("play_bgm", [blk("get_sounds", ["SND"])])]]
+        for i in range(3):
+            sid = f"snd{i}"
+            body = json.loads(json.dumps(script).replace("SND", sid))
+            project["objects"].append({"id": f"oM{i}", "name": "Music", "scene": "sBoot",
+                                       "script": json.dumps(body),
+                                       "sprite": {"sounds": [{"id": sid, "name": "bgm"}]}})
+        report = ent_inspect.analyze(project)
+        self.assertEqual(report["duplicates"][0]["copies"], 3)
+        self.assertEqual(report["summary"]["duplicated_blocks"], 2 * report["duplicates"][0]["blocks_each"])
+        self.assertEqual(report["summary"]["sounds"], 3)
+
+    def test_archive_stats_and_compare(self):
+        with tempfile.TemporaryDirectory() as d:
+            ent = Path(d) / "a.ent"
+            raw = json.dumps(make_project()).encode()
+            with tarfile.open(ent, "w:gz") as tf:
+                info = tarfile.TarInfo("temp/project.json")
+                info.size = len(raw)
+                tf.addfile(info, io.BytesIO(raw))
+                link = tarfile.TarInfo("temp/copy.json")
+                link.type = tarfile.LNKTYPE
+                link.linkname = "temp/project.json"
+                tf.addfile(link)
+            arc = ent_inspect.inspect_archive(ent)
+            self.assertEqual((arc["files"], arc["hardlinks"]), (1, 1))
+            out = Path(d) / "cmp.md"
+            self.assertEqual(ent_inspect.main([str(ent), str(ent), "-o", str(out)]), 0)
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("버전 비교", text)
+            self.assertIn("| 하드링크 | 1 | 1 |", text)
+
+    def test_undefined_reference_and_parse_error(self):
+        project = make_project()
+        project["objects"].append({"id": "oBad", "name": "Broken", "scene": "sBoot", "script": "[[{oops"})
+        desk = json.loads(project["objects"][1]["script"])
+        desk.append([blk("when_scene_start"), blk("message_cast", ["mGone", None]),
+                     blk("start_scene", ["vBoot", None])])  # 장면 자리에 변수 ID
+        project["objects"][1]["script"] = json.dumps(desk)
+        report = ent_inspect.analyze(project)
+        errors = [f["message"] for f in report["findings"] if f["severity"] == "error"]
+        self.assertTrue(any("정의되지 않은 message ID 'mGone'" in m for m in errors))
+        self.assertTrue(any("scene 자리에서 variable ID 'vBoot'" in m for m in errors))
+        self.assertTrue(any("'Broken'" in m and "JSON 파싱 실패" in m for m in errors))
+        # 정상 픽스처에는 참조 오류가 없어야 한다
+        self.assertFalse([f for f in self.report["findings"] if f["severity"] == "error"])
 
     def test_bad_input(self):
         with tempfile.TemporaryDirectory() as d:

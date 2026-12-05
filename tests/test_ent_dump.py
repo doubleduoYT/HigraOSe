@@ -1,0 +1,46 @@
+"""ent_dump 단위 테스트 (합성 데이터, 도구 로직만 검증)."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+
+import ent_dump  # noqa: E402
+from test_ent_inspect import make_project  # noqa: E402
+
+
+class EntDumpTest(unittest.TestCase):
+    def setUp(self):
+        self.text = ent_dump.dump(make_project())
+
+    def test_names_resolved(self):
+        self.assertIn("message_cast(!boot_done)", self.text)
+        self.assertIn("when_message_cast(!boot_done)", self.text)
+        self.assertIn("start_scene(#Desktop)", self.text)
+        self.assertIn("set_variable($boot_stage, 1)", self.text)
+        self.assertIn("add_value_to_list(\"kernel\", @syslog)", self.text)
+
+    def test_structure(self):
+        self.assertIn("=== [Boot] BootLoader", self.text)
+        self.assertIn("call log()", self.text)
+        self.assertIn("=== [함수] log", self.text)
+        # if_else 의 두 번째 분기는 else: 로, 빈 분기는 표시
+        self.assertIn("else:", self.text)
+        self.assertIn("(비어 있음)", self.text)
+        # 블록 ID 와 좌표는 출력하지 않는다
+        self.assertNotIn('"id"', self.text)
+
+    def test_filters(self):
+        only = ent_dump.dump(make_project(), scene="Desktop")
+        self.assertIn("Wallpaper", only)
+        self.assertNotIn("BootLoader", only)
+        one = ent_dump.dump(make_project(), obj="BootLoader")
+        self.assertIn("BootLoader", one)
+        self.assertNotIn("Wallpaper", one)
+
+
+if __name__ == "__main__":
+    unittest.main()
