@@ -91,6 +91,12 @@ class Context:
                     ids.add(b["id"])
         for v in self.project["variables"]:
             ids.add(v["id"])
+        for o in self.project["objects"]:
+            ids.add(o["id"])
+            for res in (o.get("sprite") or {}).get("pictures", []) + (o.get("sprite") or {}).get("sounds", []):
+                ids.add(res.get("id"))
+        for m in self.project.get("messages") or []:
+            ids.add(m["id"])
         return ids
 
     def object(self, scene: str, name: str) -> Script:
@@ -235,6 +241,90 @@ class Context:
         self.log.append({"patch": self.patch_id, "where": "variables", "action": "add_variable", "block": v["id"], "detail": name})
         return v
 
+    def add_list(self, template_name: str, name: str, items: list[Any]) -> dict:
+        """로컬 리스트 추가 (템플릿: 로컬·비클라우드 리스트). 항목 값은 로그에 남기지 않는다."""
+        self.expect(not any(v["name"] == name for v in self.project["variables"]), f"리스트 '{name}' 이미 있음")
+        tpl = self.variable(template_name)
+        self.expect(tpl.get("variableType") == "list" and not tpl.get("isCloud") and not tpl.get("isRealTime")
+                    and not tpl.get("object"), f"템플릿 리스트 '{template_name}' 종류가 맞지 않음")
+        v = copy.deepcopy(tpl)
+        v.update(id=self.new_id(), name=name, array=[{"data": x} for x in items], visible=False)
+        idx = self.project["variables"].index(tpl)
+        self.project["variables"].insert(idx + 1, v)
+        self.log.append({"patch": self.patch_id, "where": "variables", "action": "add_list", "block": v["id"],
+                         "detail": f"{name} ({len(items)})"})
+        return v
+
+    def add_message(self, name: str) -> str:
+        msgs = self.project.setdefault("messages", [])
+        self.expect(not any(m["name"] == name for m in msgs), f"신호 '{name}' 이미 있음")
+        mid = self.new_id()
+        msgs.append({"id": mid, "name": name})
+        self.log.append({"patch": self.patch_id, "where": "messages", "action": "add_message", "block": mid, "detail": name})
+        return mid
+
+    def message_id(self, name: str) -> str:
+        hits = [m["id"] for m in self.project.get("messages") or [] if m["name"] == name]
+        self.expect(len(hits) == 1, f"신호 '{name}': {len(hits)}개")
+        return hits[0]
+
+    def clone_object(self, scene: str, name: str, dest_scene: str, new_name: str,
+                     keep_script: bool = False, before: str | None = None, **entity: Any) -> Script:
+        """오브젝트를 복제해 dest_scene에 넣는다. 모양·소리 파일은 같은 자원을 쓰고 ID만 새로 준다.
+
+        before: dest_scene 안에서 이 이름의 오브젝트 바로 앞(같은 장면의 그리기 순서). 없으면 장면의 마지막 오브젝트 뒤.
+        entity: x, y, text 등 entity 필드 덮어쓰기 (존재하는 키만).
+        """
+        src = self.object(scene, name).owner
+        dest_id = self.scene_id(dest_scene)
+        self.expect(not any(o["scene"] == dest_id and o["name"] == new_name for o in self.project["objects"]),
+                    f"{dest_scene} › {new_name} 이미 있음")
+        obj = copy.deepcopy(src)
+        obj["id"] = self.new_id()
+        obj["name"] = new_name
+        obj["scene"] = dest_id
+        remap = {}
+        for res in (obj.get("sprite") or {}).get("pictures", []) + (obj.get("sprite") or {}).get("sounds", []):
+            nid = self.new_id()
+            remap[res["id"]] = nid
+            res["id"] = nid
+        if obj.get("selectedPictureId") in remap:
+            obj["selectedPictureId"] = remap[obj["selectedPictureId"]]
+        for key, value in entity.items():
+            self.expect(key in obj.get("entity", {}), f"entity 키 '{key}' 없음")
+            obj["entity"][key] = value
+        if keep_script:
+            tree = P.loads_preserving((src.get("script") or "[]").encode("utf-8"))
+            for th in tree:
+                for b, _, _ in iter_blocks(th):
+                    b["id"] = self.new_id()
+                    b["params"] = [remap.get(x, x) if isinstance(x, str) else x for x in b.get("params") or []]
+            obj["script"] = P.dumps_preserving(tree).decode("utf-8")
+        else:
+            obj["script"] = "[]"
+        objs = self.project["objects"]
+        in_scene = [i for i, o in enumerate(objs) if o["scene"] == dest_id]
+        self.expect(bool(in_scene), f"장면 {dest_scene}에 오브젝트가 없음")
+        if before is not None:
+            hits = [i for i in in_scene if objs[i]["name"] == before]
+            self.expect(len(hits) == 1, f"{dest_scene} › {before}: {len(hits)}개")
+            pos = hits[0]
+        else:
+            pos = in_scene[-1] + 1
+        objs.insert(pos, obj)
+        script = Script(obj, "script", f"{dest_scene} › {new_name}")
+        script.dirty = True
+        self.scripts.append(script)
+        self.log.append({"patch": self.patch_id, "where": f"{dest_scene} › {new_name}", "action": "clone_object",
+                         "block": obj["id"], "detail": f"from {scene} › {name}"})
+        return script
+
+    def add_thread(self, script: Script, blocks: list[dict]) -> None:
+        self.expect(bool(blocks) and (blocks[0]["type"].startswith("when_") or blocks[0]["type"] in
+                                      ("mouse_clicked", "mouse_click_cancled")), "스레드는 이벤트 블록으로 시작해야 함")
+        script.threads.append(blocks)
+        self.touch(script, "add_thread", blocks[0]["id"], blocks[0]["type"])
+
     def flush(self) -> None:
         for s in self.scripts:
             s.flush()
@@ -275,6 +365,16 @@ def check_integrity(project: dict) -> None:
     funcs = {f["id"] for f in project.get("functions", [])}
     var_ids = {v["id"] for v in project["variables"]}
     scenes = {s["id"] for s in project["scenes"]}
+    msgs = {m["id"] for m in project.get("messages") or []}
+    obj_ids = [o["id"] for o in project["objects"]]
+    if len(set(obj_ids)) != len(obj_ids):
+        raise PatchError("오브젝트 ID 중복")
+    for o in project["objects"]:
+        if o["scene"] not in scenes:
+            raise PatchError(f"오브젝트 {o['id']}: 없는 장면")
+        pics = [p["id"] for p in (o.get("sprite") or {}).get("pictures", [])]
+        if o.get("selectedPictureId") and o["selectedPictureId"] not in pics:
+            raise PatchError(f"오브젝트 {o['id']}: 선택된 모양이 없음")
     seen: set[str] = set()
     sources = [o["script"] for o in project["objects"]] + [f["content"] for f in project.get("functions", [])]
     for src in sources:
@@ -290,6 +390,10 @@ def check_integrity(project: dict) -> None:
                     raise PatchError(f"없는 변수 참조: {b['id']}")
                 if t == "start_scene" and b["params"][0] not in scenes:
                     raise PatchError(f"없는 장면: {b['id']}")
+                if t in ("message_cast", "message_cast_wait") and isinstance(b["params"][0], str) and b["params"][0] not in msgs:
+                    raise PatchError(f"없는 신호 보냄: {b['id']}")
+                if t == "when_message_cast" and isinstance(b["params"][1], str) and b["params"][1] not in msgs:
+                    raise PatchError(f"없는 신호 받음: {b['id']}")
 
 
 def select(mods: list, ids: list[str] | None) -> list:

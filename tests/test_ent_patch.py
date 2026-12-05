@@ -143,6 +143,53 @@ class PatchToolTest(unittest.TestCase):
             found, missing = ent_patch.stage_mods(mods, ["b", "zz"])
             self.assertEqual(([m.ID for m in found], missing), (["b"], ["zz"]))
 
+    def _with_assets(self):
+        p = project()
+        p["objects"][0]["sprite"] = {"pictures": [{"id": "pic1", "filename": "f1", "name": "a"}], "sounds": []}
+        p["objects"][0]["selectedPictureId"] = "pic1"
+        p["objects"][0]["entity"] = {"x": 0, "y": 0, "text": ""}
+        p["messages"] = [{"id": "m1", "name": "열기"}]
+        p["variables"].append({"id": "l1", "name": "버퍼", "variableType": "list", "isCloud": False,
+                               "isRealTime": False, "object": None, "array": [{"data": "x"}]})
+        return p
+
+    def test_clone_object_add_list_message(self):
+        p = self._with_assets()
+        ctx = ent_patch.Context(p, "t")
+        s = ctx.clone_object("main", "bot", "lock", "bot2", keep_script=True, x=10)
+        mid = ctx.add_message("전화 울림")
+        lst = ctx.add_list("버퍼", "가상", ["a", "b"])
+        head = ctx.clone(ctx.find("h1")[0])
+        head["type"], head["params"] = "when_message_cast", [None, mid]
+        ctx.add_thread(s, [head])
+        ctx.flush()
+        ent_patch.check_integrity(p)
+        new = [o for o in p["objects"] if o["name"] == "bot2"][0]
+        self.assertEqual(new["scene"], "sc2")
+        self.assertEqual(new["entity"]["x"], 10)
+        self.assertNotEqual(new["sprite"]["pictures"][0]["id"], "pic1")
+        self.assertEqual(new["sprite"]["pictures"][0]["filename"], "f1")  # 같은 자원 파일
+        self.assertEqual(new["selectedPictureId"], new["sprite"]["pictures"][0]["id"])
+        self.assertEqual(len(json.loads(new["script"])), 2)  # 복제 스레드 1 + 추가 1
+        self.assertFalse(lst["isCloud"])
+        self.assertEqual([i["data"] for i in lst["array"]], ["a", "b"])
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.add_message("전화 울림")
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.add_list("cloud", "x", [])
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.add_thread(s, [ctx.clone(ctx.find("go")[0])])  # 이벤트 없이 시작하는 스레드 거부
+
+    def test_integrity_catches_missing_message(self):
+        p = self._with_assets()
+        ctx = ent_patch.Context(p, "t")
+        ctx.set_param("go", 0, "sc1", "sc2", "start_scene")
+        b = ctx.find("go")[0]
+        b["type"], b["params"] = "message_cast", ["nope", None]
+        ctx.flush()
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_integrity(p)
+
 
 if __name__ == "__main__":
     unittest.main()
