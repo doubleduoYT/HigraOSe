@@ -264,8 +264,8 @@ def classify(project: dict) -> list[dict]:
 
 def load_policy(path: Path) -> dict:
     policy = json.loads(path.read_text(encoding="utf-8"))
-    if policy.get("version") != 2 or not isinstance(policy.get("archives"), dict):
-        raise PrivacyError("정책 형식 오류 (version 2, archives 객체 필요)")
+    if policy.get("version") not in (1, 2) or not isinstance(policy.get("archives"), dict):
+        raise PrivacyError("정책 형식 오류 (version 1 공통 스키마 또는 2, archives 객체 필요)")
     for digest, entry in policy["archives"].items():
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise PrivacyError(f"정책 키는 SHA-256 이어야 함: {digest!r}")
@@ -280,6 +280,8 @@ def load_policy(path: Path) -> dict:
             if rule.get("cloud", "local") not in CLOUD_MODES or (rule["action"] in ("clear", "keep_matching", "select_rows")
                                                                   and rule.get("cloud", "local") != "local"):
                 raise PrivacyError(f"{entry.get('file')}: {vid} 정리 대상은 cloud: local 이어야 함")
+            if rule.get("verified_by") not in (None, *MATCHES):
+                raise PrivacyError(f"{entry.get('file')}: {vid} verified_by 가 잘못됨")
             if rule["action"] == "select_rows":
                 rows = rule.get("keep_rows")
                 if not isinstance(rows, list) or any(type(r) is not int or r < 0 for r in rows) or rows != sorted(set(rows)):
@@ -410,6 +412,9 @@ def plan(project: dict, entry: dict) -> tuple[list[dict], list[str]]:
             problems.append(f"{r['id']}: {rule['action']} 은 리스트에만 쓸 수 있음")
         if rule and rule["action"] == "select_rows" and any(i >= (r["items"] or 0) for i in rule.get("keep_rows") or []):
             problems.append(f"{r['id']}: keep_rows 가 항목 수를 넘음")
+        if rule and rule["action"] == "select_rows" and rule.get("verified_by") == "sound_names":
+            if rule.get("keep_rows") != matching_rows(project, by_var[r["id"]]):
+                problems.append(f"{r['id']}: keep_rows 가 소리 이름 규칙으로 고른 행과 다름")
         if r["must_decide"] and not rule:
             problems.append(f"{r['id']} ({r['kind']}): 클라우드/실시간인데 정책 결정 없음")
         if rule and rule["action"] == "review":
@@ -418,6 +423,11 @@ def plan(project: dict, entry: dict) -> tuple[list[dict], list[str]]:
             problems.append(f"{r['id']} ({r['kind']}): 이메일/전화/URL 형태 값이 있는데 정책 결정 없음")
         r["action"] = rule["action"] if rule else "keep"
     return rows, problems
+
+
+def matching_rows(project: dict, var: dict) -> list[int]:
+    names = sound_names(project)
+    return [i for i, item in enumerate(var.get("array") or []) if is_system_song(str(item.get("data")), names)]
 
 
 def sound_names(project: dict) -> set[str]:
@@ -586,6 +596,8 @@ def cmd_verify(args) -> int:
             want = [(o.get("array") or [])[i] for i in rule.get("keep_rows") or [] if i < len(o.get("array") or [])]
             if s.get("array") != want:
                 errors.append(f"{vid}: select_rows 결과가 keep_rows 와 다름")
+            if rule.get("verified_by") == "sound_names" and rule.get("keep_rows") != matching_rows(orig, o):
+                errors.append(f"{vid}: keep_rows 가 소리 이름 규칙으로 고른 행과 다름")
             if {k: v for k, v in o.items() if k != "array"} != {k: v for k, v in s.items() if k != "array"}:
                 errors.append(f"{vid}: 값 외 필드가 바뀜")
         elif rule and rule["action"] == "keep_matching":
@@ -615,12 +627,12 @@ def cmd_verify(args) -> int:
     for vid, rule in rules.items():
         if rule["action"] in ("clear", "keep_matching", "select_rows") and vid in ov:
             keep_ok = sound_names(orig) if rule["action"] == "keep_matching" else set()
-            kept_rows = {json.dumps((ov[vid].get("array") or [])[i], ensure_ascii=False, sort_keys=True)
-                         for i in rule.get("keep_rows") or [] if i < len(ov[vid].get("array") or [])}
-            for v in _values(ov[vid]):
+            values = _values(ov[vid])
+            if rule["action"] == "select_rows":
+                keep = set(rule.get("keep_rows") or [])
+                values = [v for i, v in enumerate(values) if i not in keep]  # 버린 행의 값만 찾는다
+            for v in values:
                 if keep_ok and is_system_song(str(v), keep_ok):
-                    continue
-                if kept_rows and any(json.dumps(v, ensure_ascii=False) in k for k in kept_rows):
                     continue
                 s = "" if v is None else str(v)
                 if len(s) >= 3 and not re.fullmatch(r"-?\d+(\.\d+)?", s):

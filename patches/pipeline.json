@@ -1,0 +1,16 @@
+{
+  "description": "공개 후보 생성 순서. 원본 → (Codex ent_sanitize + privacy/policy.json) → baseline → 아래 단계를 순서대로. 단계는 patches/ 파일 이름의 첫 자리 숫자로 고른다.",
+  "baseline": {
+    "file": "HigraOS-Beta-v0.4.3e-public.ent",
+    "source_sha256": "ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df",
+    "sha256": "ea9c25f07bbf13d67c3c3624656291e18adaa3443dbd5cadbe4d102fe94dae59",
+    "generator": "Codex tools/ent_sanitize.py @ 571e881 (PR #7) + privacy/policy.json",
+    "status": "후보 (DoubDu 승인 전)"
+  },
+  "stages": [
+    {"name": "privacy", "prefix": "0", "issues": [19]},
+    {"name": "shell", "prefix": "1", "issues": [8, 13, 9, 12, 10]},
+    {"name": "phone", "prefix": "2", "issues": [22]},
+    {"name": "messages", "prefix": "3", "issues": [23]}
+  ]
+}
