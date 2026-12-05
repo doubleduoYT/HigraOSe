@@ -16,6 +16,7 @@ python3 tools/ent_patch.py apply IN.ent OUT.ent --patch <ID> [--report r.json]  
 |---|---|---|---|
 | `001_privacy_no_nickname_collection.py` | #19 | 시작 버튼이 닉네임을 `accList`에 추가하는 `_if` 삭제. 패치 뒤 원본 기준 클라우드·실시간 변수 쓰기 0개 | B3 |
 | `002_privacy_guest_fallback.py` | #19 | 인사 손님 판정을 `공백을 지운 닉네임 == ""`로: 빈·공백 닉네임은 Guest | B3 |
+| `300_messages_state.py` | #23 | 문자 로컬 변수 3개, 평행 리스트 6개(가상 안내 1건), 신호 3개 추가. 스크립트 변경 없음 | (UI·로직 뒤) |
 
 ## 패치 작성 규칙
 
