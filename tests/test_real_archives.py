@@ -132,11 +132,13 @@ class RealArchiveTest(unittest.TestCase):
             clean = Path(tmp) / "clean.ent"
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
                 self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+            patch_ids = [mod.ID for mod in ent_patch.load_patches() if mod.ID != "mobile-shell-modal-guard"]
+            flags = [item for patch_id in patch_ids for item in ("--patch", patch_id)]
             outs = []
             for i in range(2):
                 out = Path(tmp) / f"patched{i}.ent"
                 with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out)]), 0)
+                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out), *flags]), 0)
                 outs.append(out)
             digest = hashlib.sha256(outs[0].read_bytes()).hexdigest()
             self.assertEqual(digest, hashlib.sha256(outs[1].read_bytes()).hexdigest())  # 결정적
@@ -158,6 +160,30 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual(sorted(diff), sorted(["디버그 모드", "OS 버전"]))
             self.assertEqual({k: v for k, v in after.items() if k not in ("objects", "functions", "variables")},
                              {k: v for k, v in before.items() if k not in ("objects", "functions", "variables")})
+
+    def test_modal_guard_wraps_both_answer_paths(self):
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = Path(tmp) / "clean.ent"
+            output = Path(tmp) / "guarded.ent"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+                self.assertEqual(ent_patch.main(["apply", str(clean), str(output)]), 0)
+            ctx = ent_patch.Context(ent_inspect.load_project(output))
+            busy = ctx.variable("셸 모바일 입력 열림")["id"]
+            answer = ctx.variable("셸 모바일 대답")["id"]
+            for handler in ("al8y", "4n15"):
+                body = ctx.find(handler, "_if")[0]["statements"][0]
+                self.assertEqual([block["type"] for block in body],
+                                 ["set_variable", "ask_and_wait", "set_variable",
+                                  "set_variable", "_if", "set_variable"])
+                self.assertEqual(body[0]["params"][0], busy)
+                self.assertEqual(body[3]["params"][0], busy)
+                self.assertEqual(body[2]["params"][0], answer)
+                self.assertEqual(body[2]["params"][1]["type"], "get_canvas_input_value")
+                guards = body[4]["params"][0]["params"]
+                self.assertEqual(guards[0]["type"], "boolean_and_or")
+                self.assertEqual(guards[2]["params"][1], "NOT_EQUAL")
 
 
 if __name__ == "__main__":
