@@ -98,6 +98,10 @@ try {
   });
   await expect("문자 다음 ID", 3);
   await expect("문자 표시 행", 2);
+  await trigger("mesg", "문자 이전 버튼");
+  await expect("문자 표시 행", 1);
+  await trigger("mesg", "문자 다음 버튼");
+  await expect("문자 표시 행", 2);
   await trigger("mesg", "문자 삭제 버튼");
   await expect("문자 표시 행", 1);
   await trigger("mesg", "문자 닫기 버튼");
@@ -107,7 +111,7 @@ try {
   await trigger("mesg", "문자 상대 1");
   await expect("문자 상대 1 미확인", 0);
   assert.equal(pageErrors.length, 0);
-  console.log("EntryJS messages: compose, send, delete, close, receive and read passed");
+  console.log("EntryJS messages: compose, send, page, delete, close, receive and read passed");
 } finally {
   await browser.close();
   await server.close();
