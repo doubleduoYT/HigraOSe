@@ -170,6 +170,32 @@ class PrivacyTest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertNotIn(SECRET, out)
 
+    def test_verify_ignores_member_order_and_link_direction(self):
+        """다른 패키저(예: ent_package)가 순서를 바꾸고 하드링크 방향을 뒤집어도 내용이 같으면 통과."""
+        pol = self.write_policy(GOOD_RULES)
+        clean = self.dir / "clean.ent"
+        self.assertEqual(self.run_cli("sanitize", self.src, clean, "--policy", pol)[0], 0)
+        data = ent_privacy.read_project_bytes(clean)
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w") as tar:
+            for d in ("temp", "temp/ab", "temp/ab/cd", "temp/ab/cd/sound"):
+                info = tarfile.TarInfo(d)
+                info.type = tarfile.DIRTYPE
+                tar.addfile(info)
+            for name, content in (("temp/ab/cd/sound/b.mp3", b"mp3-bytes"), ("temp/project.json", data)):
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                info.mtime = 12345
+                tar.addfile(info, io.BytesIO(content))
+            link = tarfile.TarInfo("temp/ab/cd/sound/a.mp3")
+            link.type = tarfile.LNKTYPE
+            link.linkname = "temp/ab/cd/sound/b.mp3"
+            tar.addfile(link)
+        other = self.dir / "other-packer.ent"
+        other.write_bytes(gzip.compress(raw.getvalue()))
+        rc, out = self.run_cli("verify", self.src, other, "--policy", pol)
+        self.assertEqual(rc, 0, out)
+
     def test_rejects_unsafe_member(self):
         bad = self.dir / "evil.ent"
         raw = io.BytesIO()

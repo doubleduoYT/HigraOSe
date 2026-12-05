@@ -70,6 +70,8 @@ python3 tools/ent_privacy.py verify   originals/HigraOS-Beta-v0.4.3e.ent out/Hig
 - 결정적 출력이다. 같은 원본과 같은 정책으로 만들면 언제나 같은 SHA-256이 나온다. 정책이 바뀌면 이 값과 `tests/test_real_archives.py`의 고정값을 함께 바꾼다.
 - 0.4.3e 정리본은 원본과 `accList` 33바이트만 다르다. 확인한 검사: `ent_inspect --strict` 오류 0, 블록 17,691개, PR #7 `ent_package validate` 통과(리소스 695개), unpack→pack→compare 동일.
 - 🧪 엔트리 가져오기와 실행은 아직 확인하지 않았다 (#18).
+- **교차 검증**: Codex의 `tools/ent_sanitize.py`(PR #7 `20571f7`)를 같은 대상 ID로 돌리면 0.4.3e 정리본의 `project.json`이 이 도구의 결과와 **바이트 단위로 같다**. 아카이브 SHA-256은 다르다(`70bf2215…`). `ent_package`가 tar 메타데이터와 순서를 정규화하기 때문이다. 이 도구의 `verify`는 그 결과도 통과시킨다(순서·하드링크 방향 무관 비교). 공개 파일은 **한 도구로 만든 하나의 해시**만 승인해야 하므로, 실행 도구를 하나로 정해야 한다 (Issue #5 협의).
+- Codex 도구는 현재 리스트만 비운다. 과거 버전은 변수(`PW`, 실시간 문자 변수)도 비워야 해서 그 도구로는 처리할 수 없다.
 
 ## 5. DoubDu 결정 필요
 

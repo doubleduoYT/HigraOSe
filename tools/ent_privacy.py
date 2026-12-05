@@ -148,17 +148,27 @@ def read_project_bytes(path: Path) -> bytes:
     raise PrivacyError(f"{PROJECT} 없음")
 
 
-def member_digest(path: Path) -> list[tuple[str, str, str]]:
-    """(이름, 종류, 내용 해시 또는 링크 대상) 목록. project.json 은 해시 대신 표시만."""
-    out = []
+def member_digest(path: Path) -> dict:
+    """순서와 무관한 멤버 요약: 디렉터리 집합, 경로별 내용 해시(하드링크는 대상 내용으로), 하드링크 묶음.
+
+    tar 순서나 어느 경로가 '원본'이고 어느 경로가 링크인지는 패키저마다 다를 수 있으므로 비교하지 않는다.
+    project.json 은 따로 비교하므로 내용 대신 표시만 남긴다.
+    """
+    dirs: set[str] = set()
+    content: dict[str, str] = {}
+    link_of: dict[str, str] = {}
     for m, data in iter_members(path):
         if m.isdir():
-            out.append((m.name, "dir", ""))
+            dirs.add(m.name)
         elif m.islnk():
-            out.append((m.name, "link", m.linkname))
+            link_of[m.name] = m.linkname
         else:
-            out.append((m.name, "file", "PROJECT" if m.name == PROJECT else hashlib.sha256(data or b"").hexdigest()))
-    return out
+            content[m.name] = "PROJECT" if m.name == PROJECT else hashlib.sha256(data or b"").hexdigest()
+    groups: dict[str, set[str]] = {}
+    for name, target in link_of.items():
+        content[name] = content[target]
+        groups.setdefault(target, {target}).add(name)
+    return {"dirs": dirs, "content": content, "link_groups": sorted(sorted(g) for g in groups.values())}
 
 
 def write_archive(src: Path, dest: Path, project_bytes: bytes) -> None:
