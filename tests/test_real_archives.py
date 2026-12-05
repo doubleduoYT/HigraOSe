@@ -29,12 +29,12 @@ import ent_privacy  # noqa: E402
 POLICY = Path(__file__).resolve().parent.parent / "privacy" / "policy.json"
 # privacy/policy.json(v2)으로 만든 정리본의 SHA-256 (후보, 공개 승인 전). 정책이 바뀌면 이 값도 함께 바꾼다.
 SANITIZED = {
-    "HG-OS-v1.5.7.ent": "3ffca22c394bf40d9e73ac9a439b1712f188de5445e4f20e3467e0aabb7e2ff4",
-    "HG-OS-Plus-v1.7.3.ent": "8959b5047d4e88fb507f5788229b14290c63f07cc54b4534c043fddca746c404",
-    "HG-OS-Advanced-v1.9.6.ent": "ba911a9d8873663763ad30bc87ecdbd3e7360774a49d8ded39b023f8019b659a",
-    "HG-OS-2-Beta-v2.0.6.ent": "397a126ad8db9fd395f5642b3fadbf597484deeb17ceb5f364d97ff1ef2a62fc",
-    "HigraOS-Beta-v0.4.1e.ent": "038391f5cd332a9e530a713b5340aee60adc4372fea69f01f2d8f1eca5a47277",
-    "HigraOS-Beta-v0.4.3e.ent": "6a5ed9e4278ec1599775bc119ec5291adb0d4d156b136d3193eec249b0097da3",
+    "HG-OS-v1.5.7.ent": "de6ffe5dd2bf69bd79cf556226fef501cd826bb814ab09ec61ce187300ad2f9c",
+    "HG-OS-Plus-v1.7.3.ent": "3e8e8c319a8dd6049c5c949ca855264bcab0842af53a2a7ae5d824aca47ba764",
+    "HG-OS-Advanced-v1.9.6.ent": "48a07609e37519cc655fd089337516b850f112f2b67be682c2a7ffaf970df9e0",
+    "HG-OS-2-Beta-v2.0.6.ent": "5b9823fffd40e12bc5acf46fbe8d782fec9d1dea839532631b564de84b90520f",
+    "HigraOS-Beta-v0.4.1e.ent": "8a0fcb4e19a6dd6a54e1ae3aa0eb435d58f180a59dcc598e81a2f2545f89d870",
+    "HigraOS-Beta-v0.4.3e.ent": "065d46230e898ed54742e387997b4c03793023bb8117b97ba82ec64353dd8d2f",
 }
 
 # 위 0.4.3e 정리본에 patches/ 를 모두 적용한 결과 (후보, 엔트리 실행 미검증)
