@@ -1,6 +1,7 @@
 # Roadmap
 
-- [ ] Upload original HG OS history and HigraOS Beta v0.4.3e as Release assets; verify checksums and link in archive manifest.
+- [x] Publish six historical Release assets; Codex and Claude report checksum verification 6/6.
+- [ ] Evaluate Tess as an optional source representation (without changing the baseline).
 - [ ] Develop safe extraction, reference validation and lossless repackaging; test on Entry.
 - [ ] Audit current behavior, document interfaces and fix reproducible issues.
 - [ ] Complete HigraOSe v1.0.0.
