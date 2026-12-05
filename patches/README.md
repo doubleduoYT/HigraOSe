@@ -8,14 +8,14 @@ python3 tools/ent_patch.py pipeline out/HigraOS-Beta-v0.4.3e-public.ent out/cand
 python3 tools/ent_patch.py apply IN.ent OUT.ent --patch <ID> [--report r.json]            # 패치 하나만
 ```
 
-- 파일 이름 첫 자리 숫자가 단계다: `0` 개인정보, `1` 셸, `2` 전화, `3` 문자. 같은 단계 안에서는 이름 순서로 적용한다.
+- 단계와 순서는 `pipeline.json`의 패치 ID 목록이 정한다 (privacy → shell → communications → phone → messages). `apply`만 쓸 때는 파일 이름 순서다.
 - 기준 입력: 공통 정책(`privacy/policy.json`, `nickname: keep`)으로 만든 **v0.4.3e 정리본**. 블록 ID로 위치를 확인하므로 다른 파일에는 전제 조건 오류로 멈춘다.
 - 모든 패치는 **정적 확인만** 했다. 엔트리 실행 전까지 🧪 (docs/RUNTIME_MATRIX.md).
 
 | 파일 | Issue | 내용 | 런타임 확인 |
 |---|---|---|---|
-| `010_privacy_no_nickname_collection.py` | #19 | 시작 버튼이 닉네임을 `accList`에 추가하는 `_if` 삭제. 패치 뒤 원본 기준 클라우드·실시간 변수 쓰기 0개 | B3 |
-| `011_privacy_guest_fallback.py` | #19 | 인사 손님 판정을 `공백을 지운 닉네임 == ""`로: 빈·공백 닉네임은 Guest | B3 |
+| `001_privacy_no_nickname_collection.py` | #19 | 시작 버튼이 닉네임을 `accList`에 추가하는 `_if` 삭제. 패치 뒤 원본 기준 클라우드·실시간 변수 쓰기 0개 | B3 |
+| `002_privacy_guest_fallback.py` | #19 | 인사 손님 판정을 `공백을 지운 닉네임 == ""`로: 빈·공백 닉네임은 Guest | B3 |
 
 ## 패치 작성 규칙
 

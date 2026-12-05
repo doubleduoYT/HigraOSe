@@ -129,7 +129,7 @@ class PatchToolTest(unittest.TestCase):
             src = tmp / "p.json"
             src.write_bytes(ent_privacy.dumps_preserving(project()))
             pipe = {"baseline": {"sha256": ent_privacy.sha256_file(src)},
-                    "stages": [{"name": "privacy", "prefix": "0", "issues": [1]}, {"name": "shell", "prefix": "1", "issues": [2]}]}
+                    "stages": [{"name": "privacy", "issues": [1], "patches": ["a"]}, {"name": "shell", "issues": [2], "patches": ["b", "zz"]}]}
             (pdir / "pipeline.json").write_text(json.dumps(pipe), encoding="utf-8")
             # .json 입력은 write_archive 를 쓸 수 없으므로 load 단계만: 다른 입력은 거부되는지 확인
             other = tmp / "o.json"
@@ -139,8 +139,9 @@ class PatchToolTest(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertFalse((tmp / "out").exists())
             mods = ent_patch.load_patches(pdir)
-            self.assertEqual([m.ID for m in ent_patch.stage_mods(mods, "0")], ["a"])
-            self.assertEqual([m.ID for m in ent_patch.stage_mods(mods, "1")], ["b"])
+            self.assertEqual(ent_patch.stage_mods(mods, ["a"]), ([mods[0]], []))
+            found, missing = ent_patch.stage_mods(mods, ["b", "zz"])
+            self.assertEqual(([m.ID for m in found], missing), (["b"], ["zz"]))
 
 
 if __name__ == "__main__":

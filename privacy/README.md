@@ -29,7 +29,7 @@
 | HG OS 2 곡 리스트는 확인된 시스템 음악만 | `select_rows` + `keep_rows` + `verified_by: sound_names`. 생성기는 행 번호대로 남기고, 검증기는 그 행 번호가 규칙으로 고른 행과 같은지 다시 확인한다. 같은 프로젝트의 소리 이름과 같거나, 소리 이름의 앞부분이면서 끝 2글자 이내만 잘린 항목만 남긴다. 현재 7개 모두 해당(정확히 일치 5, 끝 `)` 누락 2) |
 | parent/origin 유지 | `keep` |
 | user 호환성·공개 필요성 검토 | **`keep`** (Phase 2 통합). 제거는 #18 A1 가져오기 확인 뒤 다시 결정 |
-| 닉네임 자동 수집 제거, 표시용 사용 유지, 빈 닉네임은 Guest | 정책 `nickname: keep` + 동작 패치 `010`(수집 블록 삭제)·`011`(빈·공백 닉네임 Guest) (§6) |
+| 닉네임 자동 수집 제거, 표시용 사용 유지, 빈 닉네임은 Guest | 정책 `nickname: keep` + 동작 패치 `001`(수집 블록 삭제)·`002`(빈·공백 닉네임 Guest) (§6) |
 | 사용자 데이터 리스트·불필요한 클라우드·실시간 저장 비활성화 | 정리 대상은 `cloud: local`(클라우드·실시간 표시 끔) |
 | 인증 로직 확인 없이 새 기본 암호 금지 | 레거시 `PW`는 블록 쓰기 0, 실행 읽기 0을 확인했고 `empty_text`로만 초기화 (`allow_type_change`) |
 | 원본은 비공개 백업 | 도구는 원본을 읽기만 함. Release 처리는 DoubDu |
@@ -104,8 +104,8 @@ python3 tools/ent_privacy.py verify   originals/X.ent out/X-public.ent --policy 
 
 ## 6. 동작 패치 (데이터 정리와 분리)
 
-- `patches/010_privacy_no_nickname_collection.py`: welcome › startButton의 `_if(닉네임이 accList에 없음) → accList에 닉네임 추가`를 지운다. 0.4.x에서 클라우드에 쓰는 블록은 이것뿐이다(정적). 패치 뒤 원본 기준 클라우드·실시간 변수에 쓰는 블록 0개.
-- `patches/011_privacy_guest_fallback.py`: welcome 인사의 손님 판정을 `닉네임 == " "`에서 `공백을 지운 닉네임 == ""`로 바꾼다. 빈 닉네임과 공백만 있는 닉네임 모두 "Guest" 인사. 닉네임은 화면 글상자에만 쓰고 저장·전송하지 않는다(정적).
+- `patches/001_privacy_no_nickname_collection.py`: welcome › startButton의 `_if(닉네임이 accList에 없음) → accList에 닉네임 추가`를 지운다. 0.4.x에서 클라우드에 쓰는 블록은 이것뿐이다(정적). 패치 뒤 원본 기준 클라우드·실시간 변수에 쓰는 블록 0개.
+- `patches/002_privacy_guest_fallback.py`: welcome 인사의 손님 판정을 `닉네임 == " "`에서 `공백을 지운 닉네임 == ""`로 바꾼다. 빈 닉네임과 공백만 있는 닉네임 모두 "Guest" 인사. 닉네임은 화면 글상자에만 쓰고 저장·전송하지 않는다(정적).
 - 입력 조건: 두 패치 모두 `nickname: keep` 정리본(블록 `get_nickname`이 남아 있음)만 받는다. 전체 비활성화본이 들어오면 전제 조건에서 멈춘다.
 - 🧪 RUNTIME_MATRIX B3: 오프라인 엔트리에서 비로그인/로그인 상태로 시작 버튼을 눌러 클라우드 기록이 없고, 인사가 Guest/닉네임으로 나오는지 확인.
 
@@ -113,7 +113,7 @@ python3 tools/ent_privacy.py verify   originals/X.ent out/X-public.ent --policy 
 
 - 0.4.x welcome 인사는 `get_nickname() == " "`(공백 1자)이면 "Guest" 인사를 보여준다. 닉네임 블록을 빈 문자열로 바꾸면 `"" != " "`이라서 이름 없이 "님, 반가워요!"가 나온다 🔶.
 - 2.0.6에서는 닉네임으로 계정 목록을 확인하고, 통화 발신자·수신자를 비교한다(home, start, low, 날씨 장면). 1.7.3·1.9.6의 통화 화면에도 같은 용도의 블록이 있다. 빈 문자열로 바꾸면 이 흐름이 모든 사용자에게 같은 값으로 동작한다 🔶.
-- 그래서 수집(클라우드 쓰기)만 막는다. 데이터 쪽은 `cloud: local`, 동작 쪽은 위 패치 010·011이다. 표시 목적의 닉네임 사용은 남긴다 (Phase 2 Integration 방침으로 확정).
+- 그래서 수집(클라우드 쓰기)만 막는다. 데이터 쪽은 `cloud: local`, 동작 쪽은 위 패치 001·002다. 표시 목적의 닉네임 사용은 남긴다 (Phase 2 Integration 방침으로 확정).
 
 ## 7. 하지 않는 것
 

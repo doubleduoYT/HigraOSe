@@ -305,14 +305,16 @@ def select(mods: list, ids: list[str] | None) -> list:
 def load_pipeline(patch_dir: Path) -> dict:
     data = json.loads((patch_dir / "pipeline.json").read_text(encoding="utf-8"))
     names = [st["name"] for st in data["stages"]]
-    prefixes = [st["prefix"] for st in data["stages"]]
-    if len(set(names)) != len(names) or len(set(prefixes)) != len(prefixes):
-        raise PatchError("pipeline.json 단계 이름·접두어 중복")
+    ids = [i for st in data["stages"] for i in st["patches"]]
+    if len(set(names)) != len(names) or len(set(ids)) != len(ids):
+        raise PatchError("pipeline.json 단계 이름·패치 ID 중복")
     return data
 
 
-def stage_mods(mods: list, prefix: str) -> list:
-    return [m for m in mods if Path(m.__file__).name.startswith(prefix)]
+def stage_mods(mods: list, ids: list[str]) -> tuple[list, list[str]]:
+    """단계의 ID 순서대로 모듈을 고른다. (있는 모듈, 이 브랜치에 없는 ID)"""
+    by_id = {m.ID: m for m in mods}
+    return [by_id[i] for i in ids if i in by_id], [i for i in ids if i not in by_id]
 
 
 def _apply_bytes(raw: bytes, mods: list) -> tuple[bytes, list[dict]]:
@@ -333,16 +335,18 @@ def cmd_pipeline(args) -> int:
         raise PatchError("입력이 pipeline.json 의 baseline SHA-256 과 다름 (--allow-other-input 으로만 진행)")
     out.mkdir(parents=True, exist_ok=False)
     mods = load_patches(patch_dir)
-    known = {m.ID for st in pipe["stages"] for m in stage_mods(mods, st["prefix"])}
-    if known != {m.ID for m in mods}:
-        raise PatchError("어느 단계에도 속하지 않는 패치가 있음")
+    listed = {i for st in pipe["stages"] for i in st["patches"]}
+    stray = sorted(m.ID for m in mods if m.ID not in listed)
+    if stray:
+        raise PatchError(f"pipeline.json 어느 단계에도 없는 패치: {stray}")
     base_raw = P.read_project_bytes(src)
     manifest = {"input": {"file": src.name, "sha256": digest,
                           "matches_baseline": digest == pipe["baseline"]["sha256"]}, "stages": []}
     cur_src, cur_raw, n = src, base_raw, 0
     for st in pipe["stages"]:
-        sm = stage_mods(mods, st["prefix"])
+        sm, missing = stage_mods(mods, st["patches"])
         if not sm:
+            manifest["stages"].append({"stage": st["name"], "skipped": True, "missing": missing})
             continue
         n += 1
         cum = out / f"{n:02d}-{st['name']}.ent"
@@ -352,13 +356,16 @@ def cmd_pipeline(args) -> int:
         alone_raw, _ = _apply_bytes(base_raw, sm)
         P.write_archive(src, alone, alone_raw)
         manifest["stages"].append({
-            "stage": st["name"], "issues": st["issues"], "patches": [m.ID for m in sm],
+            "stage": st["name"], "issues": st["issues"], "patches": [m.ID for m in sm], "missing": missing,
             "input_sha256": P.sha256_file(cur_src), "output": cum.name, "output_sha256": P.sha256_file(cum),
             "only_output": alone.name, "only_sha256": P.sha256_file(alone), "changes": len(log),
         })
         cur_src, cur_raw = cum, new_raw
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for st in manifest["stages"]:
+        if st.get("skipped"):
+            print(f"{st['stage']}: 건너뜀 (이 브랜치에 패치 없음)")
+            continue
         print(f"{st['stage']}: 패치 {len(st['patches'])}개, 변경 {st['changes']}건, 누적 {st['output_sha256'][:12]}…, 단독 {st['only_sha256'][:12]}…")
     return 0
 

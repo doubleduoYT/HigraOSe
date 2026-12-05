@@ -4,10 +4,11 @@
 원본 (비공개 보관, 수정 안 함)
   └─ Codex tools/ent_sanitize.py + privacy/policy.json         ← 생성: Codex
        └─ baseline  HigraOS-Beta-v0.4.3e-public.ent             ← 검증: Claude ent_privacy verify
-            ├─ 0 privacy   010, 011   (#19)
-            ├─ 1 shell     1xx        (#8 #13 #9 #12 #10, PR #26)
-            ├─ 2 phone     2xx        (#22)
-            └─ 3 messages  3xx        (#23)
+            ├─ privacy         001, 002                 (#19)
+            ├─ shell           010, 015, 020–050        (#8 #13 #9 #12 #10, PR #26, #29)
+            ├─ communications  070 공유 가상 연락처      (#17, PR #28)
+            ├─ phone           (준비 중)                 (#22)
+            └─ messages        (준비 중)                 (#23)
 ```
 
 | 항목 | 값 |

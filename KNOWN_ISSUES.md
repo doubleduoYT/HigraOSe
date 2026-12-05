@@ -131,7 +131,7 @@
 ### KI-017: 원본 리스트의 사용자 데이터 (개인정보)
 - 상태: **in-progress** · privacy · **critical** (공개 Release 자산에 이미 포함)
 - 내용: 클라우드·실시간 변수와 리스트(0.4.x `accList`, 과거 버전의 계정·메시지·요청·방문자 리스트, `PW`)에 다른 사용자가 쓴 값이 저장돼 있다. 이 원본들은 이미 공개 Release에 올라가 있다. 값은 어떤 문서·이슈에도 옮기지 않는다.
-- 진행: 공통 정책 `privacy/policy.json`을 Codex 생성기(`ent_sanitize`)와 Claude 검증기(`ent_privacy`)가 함께 읽는다. **원본은 그대로 두고 정리된 복사본**을 만든다. HGAI·가중치·시스템 리스트는 유지하고, 정리 대상은 `cloud: local`. 동작 패치: 닉네임 수집 삭제, 빈 닉네임 Guest (`patches/010`, `011`). 자세한 내용은 [privacy/README.md](privacy/README.md), [patches/PIPELINE.md](patches/PIPELINE.md).
+- 진행: 공통 정책 `privacy/policy.json`을 Codex 생성기(`ent_sanitize`)와 Claude 검증기(`ent_privacy`)가 함께 읽는다. **원본은 그대로 두고 정리된 복사본**을 만든다. HGAI·가중치·시스템 리스트는 유지하고, 정리 대상은 `cloud: local`. 동작 패치: 닉네임 수집 삭제, 빈 닉네임 Guest (`patches/001`, `002`). 자세한 내용은 [privacy/README.md](privacy/README.md), [patches/PIPELINE.md](patches/PIPELINE.md).
 - 남은 결정 (DoubDu): 정책·baseline 해시 승인, Release 원본 비공개 전환, 정리본 공개, 레거시 3개 `PW` 처리, `user` 제거 여부(#18 A1 뒤).
 - 근거: ✅ (개수·종류만 확인)
 - Issue: #19
