@@ -118,6 +118,31 @@ class PatchToolTest(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertFalse(dest.exists())
 
+    def test_pipeline_stages_and_baseline_check(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pdir = tmp / "patches"
+            pdir.mkdir()
+            (pdir / "010_a.py").write_text('ID="a"\nISSUE=1\nTITLE="a"\ndef apply(ctx):\n    ctx.set_param("go", 0, "sc1", "sc2", "start_scene")\n', encoding="utf-8")
+            (pdir / "110_b.py").write_text('ID="b"\nISSUE=2\nTITLE="b"\ndef apply(ctx):\n    ctx.replace_in_text("t5", "0.3.5e", "X")\n', encoding="utf-8")
+            src = tmp / "p.json"
+            src.write_bytes(ent_privacy.dumps_preserving(project()))
+            pipe = {"baseline": {"sha256": ent_privacy.sha256_file(src)},
+                    "stages": [{"name": "privacy", "issues": [1], "patches": ["a"]}, {"name": "shell", "issues": [2], "patches": ["b", "zz"]}]}
+            (pdir / "pipeline.json").write_text(json.dumps(pipe), encoding="utf-8")
+            # .json 입력은 write_archive 를 쓸 수 없으므로 load 단계만: 다른 입력은 거부되는지 확인
+            other = tmp / "o.json"
+            other.write_bytes(src.read_bytes() + b" ")
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc = ent_patch.main(["--patch-dir", str(pdir), "pipeline", str(other), str(tmp / "out")])
+            self.assertEqual(rc, 2)
+            self.assertFalse((tmp / "out").exists())
+            mods = ent_patch.load_patches(pdir)
+            self.assertEqual(ent_patch.stage_mods(mods, ["a"]), ([mods[0]], []))
+            found, missing = ent_patch.stage_mods(mods, ["b", "zz"])
+            self.assertEqual(([m.ID for m in found], missing), (["b"], ["zz"]))
+
 
 if __name__ == "__main__":
     unittest.main()

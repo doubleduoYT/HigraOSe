@@ -1,14 +1,17 @@
 {
-  "version": 2,
+  "version": 1,
+  "schema": "higraose-privacy-shared",
   "description": "Issue #19 사용자 데이터 정리 정책. 원본 SHA-256별로 클라우드·실시간 변수와 리스트를 하나하나 결정한다. 값·값의 해시·예시는 이 파일에 넣지 않는다. DoubDu 방침(2026-12-05): 닉네임·계정·메시지·음성·암호 추정 데이터 제거, 종류에 맞는 초기화, HGAI·가중치·스펙트럼·VFS 보존, 곡 리스트는 확인된 시스템 음악만 유지, parent/origin 유지, user 검토.",
-  "status": "policy v2 — 방침 반영 완료, 정리본 해시는 '후보'이며 공개·Release 반영은 DoubDu 승인 후",
+  "status": "공통 정책 (Codex ent_sanitize 생성기 + Claude ent_privacy 독립 검증이 같은 파일을 읽음). 정리본 해시는 후보이며 공개·Release 반영은 DoubDu 승인 후.",
   "actions": {
-    "clear": "리스트는 [], 변수는 reset 값(문자 \"\", 숫자 0)으로",
-    "keep": "그대로 둠",
-    "keep_matching": "리스트에서 match 조건(sound_names: 같은 프로젝트의 소리 이름과 같거나, 소리 이름의 앞부분이면서 끝 2글자 이내만 짧은 항목)만 남김",
-    "review": "결정 대기, 이 상태가 하나라도 있으면 정리 거부"
+    "clear": "리스트는 [], 변수는 reset 토큰(empty_text / zero / false)에 맞는 값으로. 클라우드·실시간 표시는 끔(cloud: local)",
+    "keep": "그대로 둠 (cloud 기본 keep)",
+    "select_rows": "keep_rows(0부터, 오름차순)의 행만 남기고 cloud: local. verified_by: sound_names 이면 검증 도구가 '같은 프로젝트 소리 이름과 같거나 끝 2글자 이내만 잘린 항목'의 행 번호와 정확히 같은지 다시 확인",
+    "review": "결정 대기, 하나라도 있으면 정리 거부"
   },
-  "top_level_note": "parent/origin: 원작 계보 보존을 위해 keep (DoubDu). user: 소유자 계정 ID. 공개 필요성이 없고 2.0.6 원본은 user 없이 내보내져 있으므로 remove 를 제안한다. 엔트리 가져오기 호환성은 #18 A1 에서 실행 확인 전까지 미검증.",
+  "top_level_note": "parent/origin/user 모두 keep. user 제거는 엔트리 가져오기 확인(#18 A1) 전까지 하지 않는다 (ChatGPT 리뷰, DoubDu Phase 2 방침).",
+  "nickname_note": "nickname: keep. 닉네임 수집 블록 삭제와 빈 닉네임 Guest 표시는 동작 패치(patches/0xx)로 한다. get_nickname 전체 비활성화는 쓰지 않는다.",
+  "credential_note": "레거시 PW(1.5.7·1.7.3·1.9.6): 블록 쓰기 0, 읽기는 실행되지 않는 떨어진 조각 1개(정적). 새 기본 암호를 만들지 않도록 빈 문자열로만 초기화하며, 자료형 변경(allow_type_change)은 실행 스레드 읽기 0개일 때만 허용.",
   "archives": {
     "e8cbd5026fb3c7656971fa99e652f8be6db4939f768d14196be7c03182afe200": {
       "file": "HG-OS-v1.5.7.ent",
@@ -31,7 +34,7 @@
           "name": "음성",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
         },
@@ -39,7 +42,7 @@
           "name": "PW",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "credential",
           "reason": "클라우드 변수. 암호 용도로 보임. 어떤 블록도 읽지 않음(정적). 숫자 0 대신 빈 문자열로 초기화. 실제 쓰던 암호면 교체 권장 저장값은 숫자형이지만 읽는 블록이 0개라(정적, sanitize 가 확인) 문자 빈값으로 바꾼다. 숫자 0을 암호 기본값으로 쓰지 않음.",
           "allow_type_change": true
@@ -81,10 +84,11 @@
         }
       },
       "top_level": {
-        "user": "remove",
+        "user": "keep",
         "parent": "keep",
         "origin": "keep"
-      }
+      },
+      "nickname": "keep"
     },
     "246a8d95c233eeca66fc8a082b0b937a13a5114d5d0e40aa8c3e68642f48810d": {
       "file": "HG-OS-Plus-v1.7.3.ent",
@@ -107,7 +111,7 @@
           "name": "음성",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
         },
@@ -115,7 +119,7 @@
           "name": "PW",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "credential",
           "reason": "클라우드 변수. 암호 용도로 보임. 어떤 블록도 읽지 않음(정적). 숫자 0 대신 빈 문자열로 초기화. 실제 쓰던 암호면 교체 권장 저장값은 숫자형이지만 읽는 블록이 0개라(정적, sanitize 가 확인) 문자 빈값으로 바꾼다. 숫자 0을 암호 기본값으로 쓰지 않음.",
           "allow_type_change": true
@@ -159,16 +163,17 @@
           "name": "ㄹㄹㄹ",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         }
       },
       "top_level": {
-        "user": "remove",
+        "user": "keep",
         "parent": "keep",
         "origin": "keep"
-      }
+      },
+      "nickname": "keep"
     },
     "852fd0621a8f944684a7928fe7fd1568f0925f15a97c227df461de8fbae30000": {
       "file": "HG-OS-Advanced-v1.9.6.ent",
@@ -191,7 +196,7 @@
           "name": "음성",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
         },
@@ -199,7 +204,7 @@
           "name": "PW",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "credential",
           "reason": "클라우드 변수. 암호 용도로 보임. 어떤 블록도 읽지 않음(정적). 숫자 0 대신 빈 문자열로 초기화. 실제 쓰던 암호면 교체 권장 저장값은 숫자형이지만 읽는 블록이 0개라(정적, sanitize 가 확인) 문자 빈값으로 바꾼다. 숫자 0을 암호 기본값으로 쓰지 않음.",
           "allow_type_change": true
@@ -257,7 +262,7 @@
           "name": "메시지 내용",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 사용자 메시지"
         },
@@ -270,10 +275,11 @@
         }
       },
       "top_level": {
-        "user": "remove",
+        "user": "keep",
         "parent": "keep",
         "origin": "keep"
-      }
+      },
+      "nickname": "keep"
     },
     "3cff1aee69d36255e8bfdf8792d321af93af12effa177700f1441608a4c5748b": {
       "file": "HG-OS-2-Beta-v2.0.6.ent",
@@ -296,7 +302,7 @@
           "name": "음성",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         },
@@ -345,10 +351,19 @@
         "ds6y": {
           "name": "곡 리스트",
           "kind": "list",
-          "action": "keep_matching",
-          "match": "sound_names",
+          "action": "select_rows",
           "category": "system-data",
-          "reason": "실시간 리스트. 같은 프로젝트의 소리 이름과 같거나 소리 이름 끝 2글자 이내(닫는 괄호)만 잘린 항목만 시스템 음악 데이터로 보고 남긴다 (현재 7개 모두 해당: 정확히 일치 5, 끝 ')' 누락 2). 조건에 맞지 않는 항목은 제거 (DoubDu 방침)"
+          "reason": "실시간 리스트. 같은 프로젝트의 소리 이름과 같거나 소리 이름 끝 2글자 이내(닫는 괄호)만 잘린 항목만 시스템 음악 데이터로 보고 남긴다 (현재 7개 모두 해당: 정확히 일치 5, 끝 ')' 누락 2). 조건에 맞지 않는 항목은 제거 (DoubDu 방침)",
+          "keep_rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "verified_by": "sound_names"
         },
         "42s2": {
           "name": "클릭",
@@ -396,7 +411,7 @@
           "name": "발신자",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 발신자 식별 문자열"
         },
@@ -404,7 +419,7 @@
           "name": "수신자",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 수신자 식별 문자열"
         },
@@ -412,7 +427,7 @@
           "name": "?",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         },
@@ -420,7 +435,7 @@
           "name": "계정",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 계정 정보"
         },
@@ -428,7 +443,7 @@
           "name": "ㄹㄹㄹ",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         },
@@ -436,7 +451,7 @@
           "name": "메시지 내용",
           "kind": "variable",
           "action": "clear",
-          "reset": "",
+          "reset": "empty_text",
           "category": "user-data",
           "reason": "실시간 문자 변수. 사용자 메시지"
         },
@@ -477,10 +492,11 @@
         }
       },
       "top_level": {
-        "user": "remove",
+        "user": "keep",
         "parent": "keep",
         "origin": "keep"
-      }
+      },
+      "nickname": "keep"
     },
     "da817d0b5c6fc183c0311251ebf0f3486285bbbd3d2670d76ccaed3bae244bcd": {
       "file": "HigraOS-Beta-v0.4.1e.ent",
@@ -494,10 +510,11 @@
         }
       },
       "top_level": {
-        "user": "remove",
+        "user": "keep",
         "parent": "keep",
         "origin": "keep"
-      }
+      },
+      "nickname": "keep"
     },
     "ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df": {
       "file": "HigraOS-Beta-v0.4.3e.ent",
@@ -511,10 +528,11 @@
         }
       },
       "top_level": {
-        "user": "remove",
+        "user": "keep",
         "parent": "keep",
         "origin": "keep"
-      }
+      },
+      "nickname": "keep"
     }
   }
 }

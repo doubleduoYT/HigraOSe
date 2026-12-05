@@ -12,6 +12,7 @@
   python3 tools/ent_patch.py list
   python3 tools/ent_patch.py apply IN.ent OUT.ent [--patch ID ...] [--report r.json]
   python3 tools/ent_patch.py apply IN.json OUT.json ...
+  python3 tools/ent_patch.py pipeline BASELINE.ent OUTDIR    # patches/pipeline.json 순서, 단계별 누적·단독 후보
 """
 from __future__ import annotations
 
@@ -301,6 +302,74 @@ def select(mods: list, ids: list[str] | None) -> list:
     return [m for m in mods if m.ID in ids]  # 항상 파일 순서대로
 
 
+def load_pipeline(patch_dir: Path) -> dict:
+    data = json.loads((patch_dir / "pipeline.json").read_text(encoding="utf-8"))
+    names = [st["name"] for st in data["stages"]]
+    ids = [i for st in data["stages"] for i in st["patches"]]
+    if len(set(names)) != len(names) or len(set(ids)) != len(ids):
+        raise PatchError("pipeline.json 단계 이름·패치 ID 중복")
+    return data
+
+
+def stage_mods(mods: list, ids: list[str]) -> tuple[list, list[str]]:
+    """단계의 ID 순서대로 모듈을 고른다. (있는 모듈, 이 브랜치에 없는 ID)"""
+    by_id = {m.ID: m for m in mods}
+    return [by_id[i] for i in ids if i in by_id], [i for i in ids if i not in by_id]
+
+
+def _apply_bytes(raw: bytes, mods: list) -> tuple[bytes, list[dict]]:
+    project = P.loads_preserving(raw)
+    if P.dumps_preserving(project) != raw:
+        raise PatchError("project.json 왕복 직렬화가 바이트 단위로 같지 않음")
+    log = apply_patches(project, mods)
+    return P.dumps_preserving(project), log
+
+
+def cmd_pipeline(args) -> int:
+    """baseline → 단계별 누적 파일과, 단계 하나만 적용한 단독 파일을 만든다."""
+    patch_dir = Path(args.patch_dir)
+    pipe = load_pipeline(patch_dir)
+    src, out = Path(args.src), Path(args.outdir)
+    digest = P.sha256_file(src)
+    if digest != pipe["baseline"]["sha256"] and not args.allow_other_input:
+        raise PatchError("입력이 pipeline.json 의 baseline SHA-256 과 다름 (--allow-other-input 으로만 진행)")
+    out.mkdir(parents=True, exist_ok=False)
+    mods = load_patches(patch_dir)
+    listed = {i for st in pipe["stages"] for i in st["patches"]}
+    stray = sorted(m.ID for m in mods if m.ID not in listed)
+    if stray:
+        raise PatchError(f"pipeline.json 어느 단계에도 없는 패치: {stray}")
+    base_raw = P.read_project_bytes(src)
+    manifest = {"input": {"file": src.name, "sha256": digest,
+                          "matches_baseline": digest == pipe["baseline"]["sha256"]}, "stages": []}
+    cur_src, cur_raw, n = src, base_raw, 0
+    for st in pipe["stages"]:
+        sm, missing = stage_mods(mods, st["patches"])
+        if not sm:
+            manifest["stages"].append({"stage": st["name"], "skipped": True, "missing": missing})
+            continue
+        n += 1
+        cum = out / f"{n:02d}-{st['name']}.ent"
+        new_raw, log = _apply_bytes(cur_raw, sm)
+        P.write_archive(cur_src, cum, new_raw)
+        alone = out / f"only-{st['name']}.ent"
+        alone_raw, _ = _apply_bytes(base_raw, sm)
+        P.write_archive(src, alone, alone_raw)
+        manifest["stages"].append({
+            "stage": st["name"], "issues": st["issues"], "patches": [m.ID for m in sm], "missing": missing,
+            "input_sha256": P.sha256_file(cur_src), "output": cum.name, "output_sha256": P.sha256_file(cum),
+            "only_output": alone.name, "only_sha256": P.sha256_file(alone), "changes": len(log),
+        })
+        cur_src, cur_raw = cum, new_raw
+    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for st in manifest["stages"]:
+        if st.get("skipped"):
+            print(f"{st['stage']}: 건너뜀 (이 브랜치에 패치 없음)")
+            continue
+        print(f"{st['stage']}: 패치 {len(st['patches'])}개, 변경 {st['changes']}건, 누적 {st['output_sha256'][:12]}…, 단독 {st['only_sha256'][:12]}…")
+    return 0
+
+
 def cmd_list(args) -> int:
     for m in load_patches(Path(args.patch_dir)):
         print(f"{m.ID}\t#{m.ISSUE}\t{m.TITLE}")
@@ -348,9 +417,13 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("dest")
     a.add_argument("--patch", action="append", help="적용할 패치 ID (여러 번). 없으면 전부")
     a.add_argument("--report")
+    pp = sub.add_parser("pipeline", help="patches/pipeline.json 순서로 단계별 후보 생성")
+    pp.add_argument("src")
+    pp.add_argument("outdir")
+    pp.add_argument("--allow-other-input", action="store_true")
     args = ap.parse_args(argv)
     try:
-        return {"list": cmd_list, "apply": cmd_apply}[args.cmd](args)
+        return {"list": cmd_list, "apply": cmd_apply, "pipeline": cmd_pipeline}[args.cmd](args)
     except (PatchError, P.PrivacyError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 2

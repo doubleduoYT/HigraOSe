@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -29,16 +30,18 @@ import ent_privacy  # noqa: E402
 POLICY = Path(__file__).resolve().parent.parent / "privacy" / "policy.json"
 # privacy/policy.json(v2)으로 만든 정리본의 SHA-256 (후보, 공개 승인 전). 정책이 바뀌면 이 값도 함께 바꾼다.
 SANITIZED = {
-    "HG-OS-v1.5.7.ent": "de6ffe5dd2bf69bd79cf556226fef501cd826bb814ab09ec61ce187300ad2f9c",
-    "HG-OS-Plus-v1.7.3.ent": "3e8e8c319a8dd6049c5c949ca855264bcab0842af53a2a7ae5d824aca47ba764",
-    "HG-OS-Advanced-v1.9.6.ent": "48a07609e37519cc655fd089337516b850f112f2b67be682c2a7ffaf970df9e0",
+    "HG-OS-v1.5.7.ent": "2bb6130f15010ddb94fdbaf7e0d2854e5e7895967e1cb59a19fb4ae9bfa1e4ba",
+    "HG-OS-Plus-v1.7.3.ent": "1d348e670bc8397b6209d096dbab10db43bb7d30987a004a853ff32f8300fd53",
+    "HG-OS-Advanced-v1.9.6.ent": "8d8f49bcfb485ed666263169a393ef7c25965ea6ec4f3d04c7644ea1fbc4b82a",
     "HG-OS-2-Beta-v2.0.6.ent": "5b9823fffd40e12bc5acf46fbe8d782fec9d1dea839532631b564de84b90520f",
-    "HigraOS-Beta-v0.4.1e.ent": "8a0fcb4e19a6dd6a54e1ae3aa0eb435d58f180a59dcc598e81a2f2545f89d870",
-    "HigraOS-Beta-v0.4.3e.ent": "065d46230e898ed54742e387997b4c03793023bb8117b97ba82ec64353dd8d2f",
+    "HigraOS-Beta-v0.4.1e.ent": "533570441c321b796dc0cfe48cf0a99e05919cddc383c9834ff9a8cdd587b9ae",
+    "HigraOS-Beta-v0.4.3e.ent": "0c4950d7d08d932ff72b1c8cf1b6cacf012891a4f0686c5b792869f5d2fc384e",
 }
 
-# 위 0.4.3e 정리본에 patches/ 를 모두 적용한 결과 (후보, 엔트리 실행 미검증)
-SHELL_PATCHED = "dbdc06504dff401a39417a92f3a07a3b945c9a9f57703f1b1564a0f6bbba6f8d"
+# ent_privacy 참조 정리본(0.4.3e)에 셸 패치 5개만 적용한 결과 (공개 후보 아님, 회귀 고정값)
+SHELL_PATCH_ARGS = [a for p in ("ki004-mobile-shell-input", "ki009-debug-overlay", "ki005-keyboard-modifiers",
+                                 "ki008-lock-command", "ki006-dedupe-and-version") for a in ("--patch", p)]
+SHELL_PATCHED = "9b0c9cc017e0d7cbc4768ce86efe013f3a9273d1cb409d0e25881cb48fdec16c"
 
 ARCHIVES = os.environ.get("HIGRAOS_ARCHIVES")
 BASELINE = "HigraOS-Beta-v0.4.3e.ent"
@@ -118,7 +121,7 @@ class RealArchiveTest(unittest.TestCase):
             clean = ent_inspect.load_project(Path(tmp) / BASELINE)
             acc = [v for v in clean["variables"] if v["id"] == "xgsl"][0]
             self.assertEqual(acc["array"], [])
-            self.assertNotIn("user", clean)  # 정책 v2: user 제거, parent/origin 유지
+            self.assertIn("user", clean)  # 공통 정책: user 유지 (#18 A1 가져오기 확인 전까지)
             self.assertIn("parent", clean)
             self.assertIn("origin", clean)
             report = ent_inspect.analyze(clean)
@@ -136,7 +139,7 @@ class RealArchiveTest(unittest.TestCase):
             for i in range(2):
                 out = Path(tmp) / f"patched{i}.ent"
                 with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out)]), 0)
+                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out)] + SHELL_PATCH_ARGS), 0)
                 outs.append(out)
             digest = hashlib.sha256(outs[0].read_bytes()).hexdigest()
             self.assertEqual(digest, hashlib.sha256(outs[1].read_bytes()).hexdigest())  # 결정적
@@ -158,6 +161,38 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual(sorted(diff), sorted(["디버그 모드", "OS 버전"]))
             self.assertEqual({k: v for k, v in after.items() if k not in ("objects", "functions", "variables")},
                              {k: v for k, v in before.items() if k not in ("objects", "functions", "variables")})
+
+    def test_privacy_stage_pipeline(self):
+        """정리본 → patches 개인정보 단계. 수집 블록 삭제 + Guest 판정 변경만, 원본 클라우드 변수 쓰기 0개 (정적)."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "pipe"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+                # Codex 생성기 출력과 project.json 이 같은 참조 정리본이라 해시만 달라서 --allow-other-input
+                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out), "--allow-other-input"]), 0)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["stages"][0]["stage"], "privacy")
+            before = ent_inspect.load_project(clean)
+            after = ent_inspect.load_project(out / "only-privacy.ent")
+            changed = {o["name"] for o, b in zip(after["objects"], before["objects"]) if o["script"] != b["script"]}
+            self.assertEqual(changed, {"startButton", "{사용자}님, 반가워요!"})
+            self.assertEqual(after["variables"], before["variables"])
+            self.assertEqual({k: v for k, v in after.items() if k not in ("objects",)},
+                             {k: v for k, v in before.items() if k not in ("objects",)})
+            original = ent_inspect.load_project(self.baseline)
+            cloud = {v["id"] for v in original["variables"] if v.get("isCloud") or v.get("isRealTime")}
+            writes = 0
+            for src in [o["script"] for o in after["objects"]] + [f["content"] for f in after["functions"]]:
+                for th in json.loads(src):
+                    for b, _, _ in ent_patch.iter_blocks(th):
+                        if b["type"] in ("add_value_to_list", "insert_value_to_list", "change_value_list_index",
+                                         "remove_value_from_list", "set_variable", "change_variable") and cloud & {
+                                p for p in b["params"] if isinstance(p, str)}:
+                            writes += 1
+            self.assertEqual(writes, 0)
+            self.assertEqual(ent_inspect.analyze(after)["summary"]["blocks"], 17691 - 6 + 3)
+            self.assertEqual([f for f in ent_inspect.analyze(after)["findings"] if f["severity"] == "error"], [])
 
 
 if __name__ == "__main__":

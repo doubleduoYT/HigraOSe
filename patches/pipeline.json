@@ -1,0 +1,65 @@
+{
+  "description": "공개 후보 생성 순서. 원본 → (Codex ent_sanitize + privacy/policy.json) → baseline → 아래 단계를 순서대로. 단계는 patches 의 ID 목록으로 정하고, 단계 안에서는 적힌 순서대로 적용한다. 목록에 있지만 이 브랜치에 없는 패치는 건너뛴다(manifest 에 기록).",
+  "baseline": {
+    "file": "HigraOS-Beta-v0.4.3e-public.ent",
+    "source_sha256": "ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df",
+    "sha256": "ea9c25f07bbf13d67c3c3624656291e18adaa3443dbd5cadbe4d102fe94dae59",
+    "generator": "Codex tools/ent_sanitize.py @ 571e881 (PR #7) + privacy/policy.json",
+    "status": "후보 (DoubDu 승인 전)"
+  },
+  "stages": [
+    {
+      "name": "privacy",
+      "issues": [
+        19
+      ],
+      "patches": [
+        "privacy-no-nickname-collection",
+        "privacy-guest-fallback"
+      ]
+    },
+    {
+      "name": "shell",
+      "issues": [
+        8,
+        13,
+        9,
+        12,
+        10
+      ],
+      "patches": [
+        "ki004-mobile-shell-input",
+        "mobile-shell-modal-guard",
+        "ki009-debug-overlay",
+        "ki005-keyboard-modifiers",
+        "ki008-lock-command",
+        "ki006-dedupe-and-version"
+      ]
+    },
+    {
+      "name": "communications",
+      "issues": [
+        17,
+        22,
+        23
+      ],
+      "patches": [
+        "local-contacts"
+      ]
+    },
+    {
+      "name": "phone",
+      "issues": [
+        22
+      ],
+      "patches": []
+    },
+    {
+      "name": "messages",
+      "issues": [
+        23
+      ],
+      "patches": []
+    }
+  ]
+}
