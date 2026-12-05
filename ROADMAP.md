@@ -28,7 +28,7 @@
 - [x] 6개 버전 규모·기능 비교 → `docs/HISTORY.md`
 - [x] v0.4.3e 구조·흐름·셸·VFS·음악·HGAI → `ARCHITECTURE.md`, `docs/HGAI.md`
 - [x] 디자인 토큰 실측 → `DESIGN.md`
-- [x] 정적 버그 목록 → `KNOWN_ISSUES.md` (KI-004–018)
+- [x] 정적 버그 목록 → `KNOWN_ISSUES.md` (KI-004–018), Issue #8–#20
 - [ ] 안전 추출·왕복 재패키징·하드링크 처리 (Codex, #7, KI-016)
 - [ ] 엔트리 런타임 검증 → `docs/RUNTIME_MATRIX.md` (원본 vs 재패키징본)
 - [ ] 개인정보 정리 방침 (KI-017)
