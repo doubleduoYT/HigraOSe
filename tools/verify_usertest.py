@@ -76,13 +76,16 @@ def initial_lists(catalog):
     }
 
 
-def check_session_state(project, catalog):
+def check_session_state(project, catalog, *, phase3=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
     lists = initial_lists(catalog)
-    known = set(INITIAL_SCALARS) | set(lists)
+    scalars = dict(INITIAL_SCALARS)
+    if phase3:
+        scalars["문자 도착 대기"] = 0
+    known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
         require(not item.get("isCloud") and not item.get("isRealTime"),
@@ -94,7 +97,7 @@ def check_session_state(project, catalog):
             require(name not in records, "duplicate session-state record")
             records[name] = item
     require(set(records) == known, "required session-state record missing")
-    for name, expected in INITIAL_SCALARS.items():
+    for name, expected in scalars.items():
         item = records[name]
         value = item.get("value")
         require(item.get("variableType") == "variable"
@@ -112,7 +115,7 @@ def check_session_state(project, catalog):
                     "list contains non-seed content")
 
 
-def verify(baseline, candidate, *, expected_sha256=None):
+def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
     require(ent_privacy.sha256_file(baseline) == pipeline["baseline"]["sha256"],
             "baseline SHA-256 mismatch")
@@ -141,14 +144,14 @@ def verify(baseline, candidate, *, expected_sha256=None):
     require(changed_objects <= {
         "startButton", "{사용자}님, 반가워요!", "bg", "screen", "bg1", "ovlay",
         "keyb", "backButton1", "backButton2",
-    }, "unexpected modification of existing scripts")
+    } | ({"(1)엔트리봇"} if phase3 else set()), "unexpected modification of existing scripts")
     existing_functions = {f["id"]: f for f in before["functions"]}
     updated_functions = {f["id"]: f for f in after["functions"]}
     require(len(existing_functions) == len(before["functions"]) and
             len(updated_functions) == len(after["functions"]), "duplicate function ID")
     require(set(existing_functions) == set(updated_functions), "function set changed")
     require(all(func == updated_functions[key] for key, func in existing_functions.items()
-                if key != "5o8w"), "non-shell function changed")
+                if key not in ({"5o8w", "jdsg", "ytu9"} if phase3 else {"5o8w"})), "non-shell function changed")
 
     prior = ent_privacy.member_digest(baseline)
     built = ent_privacy.member_digest(candidate)
@@ -162,7 +165,14 @@ def verify(baseline, candidate, *, expected_sha256=None):
     require(built["content"][ringtone["file"]] == ringtone["sha256"],
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
-    check_session_state(after, catalog)
+    check_session_state(after, catalog, phase3=phase3)
+    if phase3:
+        fields = {"셸 FS 경로", "셸 FS 종류", "셸 FS 내용"}
+        original_vfs = {item["name"]: item["array"] for item in before["variables"] if item["name"] in fields}
+        built_vfs = {item["name"]: item["array"] for item in after["variables"] if item["name"] in fields}
+        require(built_vfs.keys() == fields and built_vfs == original_vfs and
+                len({len(column) for column in built_vfs.values()}) == 1,
+                "fresh VFS columns are changed or misaligned")
     print("Original scenes, assets, unrelated scripts and clean session state verified")
 
 
@@ -171,9 +181,10 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--expected-sha256", help="Pin the exact reviewed candidate for delivery")
+    parser.add_argument("--phase3", action="store_true", help="Accept the reviewed Phase 3 scope")
     args = parser.parse_args()
     try:
-        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256)
+        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):

@@ -74,6 +74,17 @@
       "requires": [
         "communications"
       ]
+    },
+    {
+      "name": "system",
+      "issues": [
+        11,
+        14
+      ],
+      "patches": [
+        "vfs-paths",
+        "boot-scratch"
+      ]
     }
   ],
   "ringtone": {

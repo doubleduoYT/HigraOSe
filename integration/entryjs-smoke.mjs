@@ -29,7 +29,10 @@ const server = await serveProject({ project, assets, assetDirs: [], name: "synth
   cwd: upstream, port: 0, reload: false });
 const browser = await chromium.launch({ executablePath: chromiumPath });
 try {
-  const page = await browser.newPage();
+  const mobile = process.env.HIGRA_TOUCH === "1";
+  const page = await browser.newPage(mobile ? {
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+  } : {});
   const pageErrors = [];
   page.on("pageerror", () => pageErrors.push(true));
   page.on("console", (event) => {
@@ -67,10 +70,10 @@ try {
     }, [project.objects.find((object) => object.name === name && object.scene === id).id,
         name.startsWith("backButton") ? "when_object_click_canceled" : "when_object_click"]);
   }
-  async function expect(name, expected) {
+  async function expect(name, expected, timeout = 8000) {
     await page.waitForFunction(({ id, expected }) =>
       String(Entry.variableContainer.getVariable(id)?.getValue()) === String(expected),
-      { id: variable(name), expected }, { timeout: 8_000 }).catch((error) => {
+      { id: variable(name), expected }, { timeout }).catch((error) => {
         throw new Error(`Expected ${name} to be ${expected}`, { cause: error });
       });
   }
@@ -99,6 +102,11 @@ try {
     await expect("문자 입력 열림", "");
   }
 
+  // Let the stock boot script and the native seed-list reset finish before
+  // the harness skips to an app. A forced jump can interrupt a pending reset.
+  await page.waitForTimeout(1500);
+  await expect("문자 갱신 중", "");
+  assert.deepEqual(await lengths(messageColumns), [1, 1, 1, 1, 1, 1]);
   const ring = project.objects.find((o) => o.name === "전화 제목").sprite.sounds[0];
   await page.evaluate((id) => {
     const play = Entry.Utils.playSound;
@@ -110,9 +118,24 @@ try {
   }, ring.id);
   await scene("call");
   await expect("전화 상태", "idle");
+  if (process.env.HIGRA_PHASE3 === "1") {
+    const music = project.messages.find((m) => m.name === "음악 재생").id;
+    await page.evaluate((id) => Entry.engine.raiseMessage(id), music);
+    await expect("음악 상태", "playing");
+  }
+  if (mobile) {
+    const canvas = page.locator("#workspace canvas").first();
+    const box = await canvas.boundingBox();
+    assert.ok(box);
+    await page.touchscreen.tap(box.x + box.width * (240 - 68) / 480,
+                               box.y + box.height * (135 + 72) / 270);
+    await expect("전화 키패드", "001");
+    console.log("Mobile contact hitbox tapped");
+  }
   await trigger("call", "전화 수신 버튼");
   await expect("전화 상태", "incoming");
   await page.waitForFunction(() => window.higraRingCalls > 0, null, { timeout: 6000 });
+  if (process.env.HIGRA_PHASE3 === "1") await expect("음악 상태", "paused");
   await trigger("call", "전화 받기 버튼");
   await expect("전화 상태", "connected");
   if (previews) {
@@ -122,6 +145,7 @@ try {
   await Promise.all([trigger("call", "전화 종료 버튼"), trigger("call", "전화 종료 버튼")]);
   await expect("전화 상태", "idle");
   assert.deepEqual(await lengths(phoneColumns), [1, 1, 1, 1]);
+  if (process.env.HIGRA_PHASE3 === "1") await expect("음악 상태", "playing");
   await trigger("call", "전화 상대 1");
   await expect("전화 키패드", "001");
   await trigger("call", "전화 발신 버튼");
@@ -133,8 +157,10 @@ try {
   await trigger("call", "전화 수신 버튼");
   await expect("전화 상태", "incoming");
   // Backdate the start time so the real timer branch runs without a 30 s sleep.
-  await page.evaluate((id) => Entry.variableContainer.getVariable(id).setValue(-100), variable("전화 시작 시각"));
-  await expect("전화 상태", "idle");
+  if (process.env.HIGRA_REAL_TIMEOUT !== "1") {
+    await page.evaluate((id) => Entry.variableContainer.getVariable(id).setValue(-100), variable("전화 시작 시각"));
+  }
+  await expect("전화 상태", "idle", 40000);
   assert.equal(await last("전화 기록 결과"), "부재중");
   assert.deepEqual(await lengths(phoneColumns), [20, 20, 20, 20]);
   await trigger("call", "전화 수신 버튼");
@@ -152,6 +178,7 @@ try {
   await expect("문자 입력 열림", "1");
   await submit("synthetic smoke message");
   await expect("문자 다음 ID", 3);
+  assert.deepEqual(await lengths(messageColumns), [2, 2, 2, 2, 2, 2]);
   await expect("문자 표시 행", 2);
   if (previews) {
     await page.waitForTimeout(350);

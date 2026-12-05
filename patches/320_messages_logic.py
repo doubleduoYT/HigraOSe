@@ -12,12 +12,13 @@ STATUS = "문자 안내"
 PROMPT_PEER = "문자 입력 상대"
 BOUND = "문자 탐색 기준"
 GEN, PROMPT_GEN, MUTATION = "문자 대화 세대", "문자 모달 세대", "문자 갱신 중"
+PENDING = "문자 도착 대기"
 COLUMNS = ("문자 ID", "문자 상대", "문자 보낸 쪽", "문자 본문", "문자 시각", "문자 읽음")
 IDS, OWNERS, SENDERS, BODIES, TIMES, READ = COLUMNS
 
 
 def apply(ctx):
-    for name, value in ((ROW, 0), (SCAN, 0), (DRAFT, ""), (STATUS, ""), (PROMPT_PEER, ""), (BOUND, 0), (GEN, 0), (PROMPT_GEN, 0), (MUTATION, "")):
+    for name, value in ((ROW, 0), (SCAN, 0), (DRAFT, ""), (STATUS, ""), (PROMPT_PEER, ""), (BOUND, 0), (GEN, 0), (PROMPT_GEN, 0), (MUTATION, ""), (PENDING, 0)):
         ctx.add_variable("디버그 모드", name, value)
     b = Blocks(ctx)
 
@@ -78,7 +79,10 @@ def apply(ctx):
     b.receive(SCENE, HOST, "문자 대화 닫기", transaction(*close()))
     b.click(SCENE, "문자 닫기 버튼", b.block("message_cast", ctx.message_id("문자 대화 닫기"), None))
     b.click(SCENE, "문자 수신 버튼", b.block("message_cast", ctx.message_id("문자 도착"), None))
-    b.receive(SCENE, HOST, "문자 도착", transaction(*accept("system", inbound=True)))
+    b.receive(SCENE, HOST, "문자 도착",
+              b.guard(b.compare(b.get(PENDING), "LESS", 100), b.change(PENDING, 1)))
+    b.display(SCENE, HOST, b.guard(b.compare(b.get(PENDING), "GREATER", 0),
+        transaction(b.change(PENDING, -1), *accept("system", inbound=True))))
     b.click(SCENE, "문자 이전 버튼", transaction(with_row(*scan_rows(direction=-1))))
     b.click(SCENE, "문자 다음 버튼", transaction(with_row(*scan_rows(direction=1))))
     b.click(SCENE, "문자 삭제 버튼", b.guard(b.state(BUSY, ""), transaction(with_row(
@@ -101,7 +105,7 @@ def apply(ctx):
         b.set(DRAFT, ""), b.set(PROMPT_PEER, ""), b.set(BUSY, "")))
     welcome = tuple(ctx.variable(col)["array"][0]["data"] for col in COLUMNS)
     b.boot(b.set(MUTATION, "1"), *close(), b.set(BUSY, ""), b.set(SCAN, 0), b.set(BOUND, 0),
-           b.set(PROMPT_PEER, ""), b.set(PROMPT_GEN, 0), b.set(GEN, 0), b.set(NEXT, 2),
+           b.set(PROMPT_PEER, ""), b.set(PROMPT_GEN, 0), b.set(GEN, 0), b.set(PENDING, 0), b.set(NEXT, 2),
            *[b.clear_list(col) for col in COLUMNS],
            *[b.append(col, value) for col, value in zip(COLUMNS, welcome, strict=True)],
            b.set(MUTATION, ""))

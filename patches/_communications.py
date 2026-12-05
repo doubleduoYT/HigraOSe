@@ -49,6 +49,11 @@ class Blocks:
         block.update(id=self.ctx.new_id(), params=list(params), statements=list(bodies))
         return block
 
+    def block_alias(self, id_, argument):
+        template_id = {"envi": "ow3nhz5t", "ytu9": "uobnn500"}[id_]
+        template = self.ctx.find(template_id, f"func_{id_}")[0]
+        return dict(template, id=self.ctx.new_id(), params=[argument], statements=[])
+
     def text(self, value):
         return self.block("text", value)
 
