@@ -84,7 +84,13 @@ def check_session_state(project, catalog, *, phase3=False):
     lists = initial_lists(catalog)
     scalars = dict(INITIAL_SCALARS)
     if phase3:
-        scalars["문자 도착 대기"] = 0
+        scalars.update({
+            "문자 도착 대기": 0,
+            "셸 경로 원문": "",
+            "셸 경로 위치": 0,
+            "셸 경로 조각": "",
+            "셸 경로 무효": 0,
+        })
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
@@ -119,6 +125,8 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
     require(ent_privacy.sha256_file(baseline) == pipeline["baseline"]["sha256"],
             "baseline SHA-256 mismatch")
+    if phase3:
+        require(expected_sha256 is not None, "Phase 3 requires an exact candidate SHA-256")
     if expected_sha256 is not None:
         require(re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is not None,
                 "expected SHA-256 must be lowercase hex")
@@ -173,6 +181,12 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
         require(built_vfs.keys() == fields and built_vfs == original_vfs and
                 len({len(column) for column in built_vfs.values()}) == 1,
                 "fresh VFS columns are changed or misaligned")
+        # Boot scratch list is retained for compatibility, but no session growth
+        # should be carried into a newly generated candidate.
+        original_scratch = [v for v in before["variables"] if v["id"] == "0scv"]
+        built_scratch = [v for v in after["variables"] if v["id"] == "0scv"]
+        require(len(original_scratch) == 1 and built_scratch == original_scratch,
+                "boot scratch list differs from baseline")
     print("Original scenes, assets, unrelated scripts and clean session state verified")
 
 
