@@ -235,6 +235,45 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual((names[lock["params"][0]["params"][0]], lock["params"][1], lock["params"][2]["params"][0]),
                              ("문자 갱신 중", "EQUAL", ""))
 
+    def test_followup_patches(self):
+        """240: own music casts bracketed + manual receivers; 340: bound counts overflow (static)."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "pipe"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                ent_sanitize.sanitize(self.baseline, POLICY, clean)
+                ringtone = Path(tmp) / "ringtone.mp3"
+                with tarfile.open(self.dir / "HG-OS-2-Beta-v2.0.6.ent") as legacy:
+                    ringtone.write_bytes(legacy.extractfile("temp/b9/74/sound/b974b67cmlwc92ct0006a2c943544mdp.mp3").read())
+                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out), "--ringtone", str(ringtone)]), 0)
+            project = ent_inspect.load_project(out / "06-system.ent")
+            scenes = {s["name"]: s["id"] for s in project["scenes"]}
+            names = {v["id"]: v["name"] for v in project["variables"]}
+            messages = {m["id"]: m["name"] for m in project["messages"]}
+            marker = next(v["id"] for v in project["variables"] if v["name"] == "전화 음악 자체 조작")
+            bracketed = receivers = 0
+            for obj in project["objects"]:
+                if obj["scene"] != scenes["call"]:
+                    continue
+                for thread in json.loads(obj["script"]):
+                    head = thread[0]
+                    if head["type"] == "when_message_cast" and messages.get(head["params"][1], "").startswith("음악 ") \
+                            and obj["name"] == "전화 제목":
+                        receivers += 1
+                    for block, lst, i in ent_patch.iter_blocks(thread):
+                        if block["type"] == "message_cast_wait" and messages[block["params"][0]] in ("음악 재생", "음악 일시정지"):
+                            self.assertEqual((lst[i - 1]["params"][0], lst[i + 1]["params"][0]), (marker, marker))
+                            bracketed += 1
+            self.assertEqual((bracketed, receivers), (14, 4))
+
+            host = next(o for o in project["objects"] if o["scene"] == scenes["mesg"] and o["name"] == "문자 제목")
+            arrival = next(k for k, v in messages.items() if v == "문자 도착")
+            thread = next(t for t in json.loads(host["script"])
+                          if t[0]["type"] == "when_message_cast" and t[0]["params"][1] == arrival)
+            self.assertEqual([b["type"] for b in thread], ["when_message_cast", "if_else"])
+            dropped = thread[1]["statements"][1]
+            self.assertEqual([(b["type"], names[b["params"][0]]) for b in dropped], [("change_variable", "문자 누락 수")])
+
 
 if __name__ == "__main__":
     unittest.main()

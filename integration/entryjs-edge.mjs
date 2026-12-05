@@ -201,7 +201,7 @@ try {
     const music = await read("음악 상태");
     // Informational: the patch resumes because its flag is still set; whether that is desired is a design call.
     record("P3 Ownership: user pauses again during a call", true,
-      `music after call=${music} (patch resumes whenever its own flag is set and music is paused)`, "info");
+      `music after call=${music} (220 alone resumes whenever its flag is set; 240 keeps the user's last action)`, "info");
   });
 
   await phoneCase("P4 End click and timeout in the same tick record one row", async () => {
@@ -318,6 +318,41 @@ try {
       `Back navigated=${!stayed} (230 waits on finishing); state after call re-entry=idle. A stale finishing cannot arise inside the scene without killing the finish thread.`, "info");
   });
 
+  // Follow-up 240: the user's last manual music action during a call wins.
+  const has = (name) => project.variables.some((v) => v.name === name);
+  for (const [id, manual, expected] of [
+    ["P9a", [play, pause], "paused"],
+    ["P9b", [play], "playing"],
+    ["P9c", [pause], "paused"],
+    ["P9d", [], "playing"],
+  ]) {
+    const name = `${id} Music after a call with manual actions [${manual.map((m) => m === play ? "재생" : "일시정지").join(", ") || "none"}]`;
+    if (!has("전화 음악 자체 조작")) {
+      if (id === "P9a" && only.includes("P")) record("P9 Manual music control during a call", true, "240 not in this candidate", "info");
+      continue;
+    }
+    await phoneCase(name, async () => {
+      await burst([["signal", play]]);
+      await waitValue("음악 상태", "playing");
+      await burst([click("call", "전화 수신 버튼")]);
+      await waitValue("음악 상태", "paused");
+      await burst([click("call", "전화 받기 버튼")]);
+      await waitValue("전화 상태", "connected");
+      for (const signal of manual) {
+        await burst([["signal", signal]]);
+        await waitValue("음악 상태", signal === play ? "playing" : "paused");
+      }
+      await burst([click("call", "전화 종료 버튼")]);
+      await waitValue("전화 상태", "idle");
+      await settle(600);
+      const music = await read("음악 상태");
+      const flag = await read("전화 음악 재개");
+      const mark = await read("전화 음악 자체 조작");
+      record(name, music === expected && Number(flag) === 0 && Number(mark) === 0,
+        `music=${music} (expected ${expected}) resumeFlag=${flag} marker=${mark}`);
+    });
+  }
+
   // ---------- Messages ----------
   async function messageCase(name, body) {
     if (!only.includes("M")) return;
@@ -382,7 +417,7 @@ try {
     const processed = Number(await read("문자 다음 ID")) - next;
     record("M2 Arrivals beyond the 100 pending bound while the lock is held",
       pendingPeak === 100 && processed === 100 && aligned(lens) && lens[0] <= 100 && await idsOk(),
-      `pending peak=${pendingPeak} stored=${processed}/105 (overflow dropped silently) rows=${lens.join("/")}`, "invariant");
+      `pending peak=${pendingPeak} stored=${processed}/105 (5 over the bound not stored) rows=${lens.join("/")}`, "invariant");
   });
 
   await messageCase("M3 Arrivals while the compose modal is open", async () => {
@@ -540,6 +575,43 @@ try {
     await burst([click("mesg", "문자 닫기 버튼")]);
   });
 
+  // Follow-up 340: arrivals beyond the pending bound are counted and shown.
+  if (only.includes("M")) {
+    if (!has("문자 누락 수")) record("M7 Overflow notice", true, "340 not in this candidate", "info");
+    else await messageCase("M7 Arrivals beyond the bound are counted and shown in the title", async () => {
+      const title = object("mesg", "문자 제목");
+      const text = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), title);
+      const dropped0 = Number(await read("문자 누락 수"));
+      const next = Number(await read("문자 다음 ID"));
+      try {
+        for (let i = 0; i < 105; i++) {
+          await page.evaluate(([lock, sig]) => {
+            Entry.variableContainer.getVariable(lock).setValue("1"); Entry.engine.raiseMessage(sig);
+          }, [variable("문자 갱신 중"), arrival]);
+          await page.waitForTimeout(20);
+        }
+        await page.waitForTimeout(300);
+      } finally {
+        await write("문자 갱신 중", "");
+      }
+      await waitValue("문자 도착 대기", 0, 60000);
+      await waitValue("문자 누락 수", dropped0 + 5);
+      await page.waitForTimeout(400);
+      const shown = await text();
+      if (process.env.EDGE_PREVIEWS) await page.locator("#workspace canvas").first()
+        .screenshot({ path: path.join(process.env.EDGE_PREVIEWS, "messages-overflow.png") });
+      const stored = Number(await read("문자 다음 ID")) - next;
+      const lens = await lengths(messageColumns);
+      await burst([click("mesg", "문자 제목")]);
+      await waitValue("문자 누락 수", 0);
+      await page.waitForTimeout(400);
+      const cleared = await text();
+      record("M7 Arrivals beyond the bound are counted and shown in the title",
+        shown === `문자 · 놓친 메시지 ${dropped0 + 5}건` && stored === 100 && aligned(lens) && cleared === "문자",
+        `stored=${stored}/105 title=${JSON.stringify(shown)} afterTap=${JSON.stringify(cleared)} rows=${lens.join("/")}`);
+    });
+  }
+
   // ---------- VFS extras ----------
   if (only.includes("V")) {
   async function command(line) {
@@ -632,6 +704,8 @@ try {
     const listIds = project.variables.filter((v) => v.variableType === "list").map((v) => v.id);
     const total = () => page.evaluate((ids) =>
       ids.reduce((sum, id) => sum + (Entry.variableContainer.getList(id)?.getArray().length ?? 0), 0), listIds);
+    // Dirty the follow-up scalars so B2 proves that boot resets them.
+    for (const name of ["문자 누락 수", "전화 음악 자체 조작"]) if (has(name)) await write(name, 3);
     const counts = [];
     const destinations = [];
     for (let trial = 0; trial < 3; trial++) {
@@ -647,9 +721,11 @@ try {
     const comm = await lengths([...phoneColumns, ...messageColumns]);
     record("B1 Completed boots do not grow any list", counts.every((c) => c === counts[0]),
       `total list rows per completed boot=${counts.join(",")} reached=${destinations.join(",")}`, "invariant");
+    const extra = [];
+    for (const name of ["문자 누락 수", "전화 음악 자체 조작"]) if (has(name)) extra.push(`${name}=${await read(name)}`);
     record("B2 Fresh boot resets communication histories",
-      comm.slice(0, 4).every((n) => n === 0) && comm.slice(4).every((n) => n === 1),
-      `phone=${comm.slice(0, 4).join("/")} messages=${comm.slice(4).join("/")}`);
+      comm.slice(0, 4).every((n) => n === 0) && comm.slice(4).every((n) => n === 1) && extra.every((e) => e.endsWith("=0")),
+      `phone=${comm.slice(0, 4).join("/")} messages=${comm.slice(4).join("/")}${extra.length ? " " + extra.join(" ") : ""}`);
   }
 
   // ---------- Music app and scene sweep (regression) ----------

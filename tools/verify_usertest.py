@@ -76,7 +76,14 @@ def initial_lists(catalog):
     }
 
 
-def check_session_state(project, catalog, *, phase3=False):
+# Follow-up scope (240/340, after User Test 2): two more local session scalars.
+FOLLOWUP_SCALARS = {
+    "전화 음악 자체 조작": 0,
+    "문자 누락 수": 0,
+}
+
+
+def check_session_state(project, catalog, *, phase3=False, followup=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
     Diagnostics contain only fixed schema descriptions, not stored values.
@@ -91,6 +98,8 @@ def check_session_state(project, catalog, *, phase3=False):
             "셸 경로 조각": "",
             "셸 경로 무효": 0,
         })
+    if followup:
+        scalars.update(FOLLOWUP_SCALARS)
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
@@ -121,7 +130,8 @@ def check_session_state(project, catalog, *, phase3=False):
                     "list contains non-seed content")
 
 
-def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
+def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False):
+    phase3 = phase3 or followup
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
     require(ent_privacy.sha256_file(baseline) == pipeline["baseline"]["sha256"],
             "baseline SHA-256 mismatch")
@@ -173,7 +183,7 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
     require(built["content"][ringtone["file"]] == ringtone["sha256"],
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
-    check_session_state(after, catalog, phase3=phase3)
+    check_session_state(after, catalog, phase3=phase3, followup=followup)
     if phase3:
         fields = {"셸 FS 경로", "셸 FS 종류", "셸 FS 내용"}
         original_vfs = {item["name"]: item["array"] for item in before["variables"] if item["name"] in fields}
@@ -196,9 +206,12 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--expected-sha256", help="Pin the exact reviewed candidate for delivery")
     parser.add_argument("--phase3", action="store_true", help="Accept the reviewed Phase 3 scope")
+    parser.add_argument("--followup", action="store_true",
+                        help="Accept the post-User-Test-2 follow-up scope (implies --phase3)")
     args = parser.parse_args()
     try:
-        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3)
+        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3,
+               followup=args.followup)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):

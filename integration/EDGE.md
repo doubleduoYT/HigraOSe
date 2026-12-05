@@ -74,3 +74,5 @@ forcibly unlocked, so a partial write is never committed.
 - Not covered: overflow notice for more than 100 pending arrivals (follow-up), music ownership
   when the user changes music during a call (P3, follow-up), arrivals raised outside `mesg`
   (Entry delivers signals only to the current scene), functional HGAI output, IME.
+
+Post-User-Test-2 follow-up cases (P9a–d, M7) run only when the candidate contains 240/340; see [FOLLOWUP.md](FOLLOWUP.md).

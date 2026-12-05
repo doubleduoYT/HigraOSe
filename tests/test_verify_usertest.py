@@ -126,6 +126,32 @@ class CleanStateTests(unittest.TestCase):
                 verifier.verify(Path("baseline.ent"), Path("candidate.ent"), phase3=True)
             read.assert_not_called()
 
+    def test_followup_scope(self):
+        project = fixture()
+        for name, value in (("문자 도착 대기", 0), ("셸 경로 원문", ""),
+                            ("셸 경로 위치", 0), ("셸 경로 조각", ""),
+                            ("셸 경로 무효", 0), *verifier.FOLLOWUP_SCALARS.items()):
+            project["variables"].append({
+                "name": name, "value": value, "variableType": "variable",
+                "isCloud": False, "isRealTime": False,
+            })
+        verifier.check_session_state(project, CATALOG, phase3=True, followup=True)
+        # Without the follow-up scope the new communication state is unreviewed.
+        with self.assertRaisesRegex(verifier.VerificationError, "unreviewed"):
+            verifier.check_session_state(project, CATALOG, phase3=True)
+        record(project, "문자 누락 수")["value"] = 3
+        with self.assertRaises(verifier.VerificationError):
+            verifier.check_session_state(project, CATALOG, phase3=True, followup=True)
+
+    def test_followup_requires_hash(self):
+        pipeline = {"baseline": {"sha256": "a" * 64}}
+        with patch.object(Path, "read_text", return_value=json.dumps(pipeline)), \
+             patch.object(verifier.ent_privacy, "sha256_file", return_value="a" * 64), \
+             patch.object(verifier.ent_privacy, "read_project_bytes") as read:
+            with self.assertRaisesRegex(verifier.VerificationError, "requires an exact"):
+                verifier.verify(Path("baseline.ent"), Path("candidate.ent"), followup=True)
+            read.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
