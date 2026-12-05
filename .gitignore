@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.DS_Store
+# 분석 중 임시로 풀어 둔 원본
+/tmp/
