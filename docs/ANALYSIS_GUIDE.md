@@ -5,11 +5,12 @@
 
 ## 0. 준비
 
-원본 보관·추출·왕복 검증은 [docs/entry-project.md](entry-project.md)(Codex 작성, PR #2)의 설계를 따른다.
-이 문서는 그 다음 단계인 **구조 분석**만 다룬다.
+원본 보관·추출·왕복 검증은 [docs/entry-project.md](entry-project.md)(Codex, PR #2)와
+[archives/README.md](../archives/README.md)(ChatGPT, PR #3)를 따른다. 이 문서는 그 다음 단계인 **구조 분석**만 다룬다.
 
 1. 기준 원본은 HigraOS Beta v0.4.3e (README 기준 계획, DoubDu 확정 필요).
-2. 원본 `.ent`는 승인된 백업 위치에 두고 SHA-256을 기록한다. 저장소에 커밋하지 않아도 분석은 로컬 복사본으로 가능하다.
+2. 원본 `.ent`의 SHA-256이 `archives/README.md`의 값과 일치하는지 먼저 확인한다. 원본 바이트는 절대 수정하지 않는다.
+   분석은 로컬 복사본으로도 가능하다.
 3. 기준 리포트를 만든다 (원본을 디스크에 풀지 않고 `project.json`만 메모리에서 읽음):
 
    ```sh

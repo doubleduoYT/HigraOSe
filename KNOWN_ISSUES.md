@@ -27,13 +27,21 @@
 - 근거: ✅ 확인됨 (2026-12-05 기준 원격 저장소가 비어 있음)
 
 ### KI-002: README의 깨진 링크
-- 상태: open
+- 상태: fixed by PR #3 (머지 시 해소)
 - 분류: process · 심각도: minor
 - 위치: `README.md` (develop `0e2a791`)
 - 내용: `STATUS.md`, `archives/README.md`, `CONTRIBUTING.md`를 링크하지만 저장소에 없다.
   `AGENTS.md`는 PR #2가 머지되면 생긴다.
-- 해결: 파일을 추가하거나 링크를 정리 (DoubDu 결정).
+- 해결: PR #3이 세 파일을 모두 추가함. `AGENTS.md`는 PR #2와 #3이 각각 추가하므로 통합 필요(KI-003).
 - 근거: ✅ 확인됨 (`git ls-tree origin/develop` 결과 README.md만 존재)
+
+### KI-003: `AGENTS.md`와 저장소 레이아웃 제안 중복
+- 상태: open
+- 분류: process · 심각도: major
+- 내용: PR #2(Codex)와 PR #3(ChatGPT)가 서로 다른 `AGENTS.md`를 추가해서 먼저 머지되는 쪽 이후 add/add 충돌이 난다.
+  추출본 위치도 `project/`(PR #2) vs `src/entry/`(PR #3)로 다르다.
+- 해결: 한 파일로 통합, 레이아웃은 DoubDu가 결정.
+- 근거: ✅ 확인됨 (두 PR의 파일 목록)
 
 ## 분석 시 우선 확인할 위험 유형
 
