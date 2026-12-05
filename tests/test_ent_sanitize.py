@@ -67,7 +67,7 @@ class EntrySanitizeTests(unittest.TestCase):
         self.assertIn("Rows removed: 1", result.stdout)
         links = {}
         entries, data = ent_package.read_archive(self.output, capture_project=True, links=links)
-        self.assertEqual(data, PROJECT.replace(TARGET, b"[]"))
+        self.assertEqual(data, PROJECT.replace(TARGET, b"[]").replace(b'"isCloud":true', b'"isCloud":false'))
         self.assertIn("temp/empty", entries)
         self.assertEqual(links, {"temp/duplicate": "temp/resource"})
         self.assertEqual(self.archive.read_bytes(), original)
@@ -94,6 +94,53 @@ class EntrySanitizeTests(unittest.TestCase):
                 self.make_archive(data, alias=alias)
                 self.assertEqual(self.run_cleanup(["target"]).returncode, 1)
                 self.assertFalse(self.output.exists())
+
+    def test_shared_policy_resets_scalar_and_keeps_reviewed_song_rows(self):
+        original = {
+            "variables": [
+                {"id": "pass", "variableType": "variable", "value": SENTINEL, "isRealTime": True},
+                {"id": "songs", "variableType": "list", "array": ["song-fixture", SENTINEL]},
+                {"id": "model", "variableType": "list", "array": [1, 2]},
+            ],
+            "parent": "fixture-parent",
+            "origin": "fixture-origin",
+            "objects": [{"script": json.dumps([[{"id": "n", "type": "get_nickname",
+                                                "params": [], "statements": []}]])}],
+        }
+        self.make_archive(json.dumps(original).encode())
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        entry = {
+            "variables": {
+                "pass": {"action": "clear", "category": "credential", "reset": "empty_text"},
+                "songs": {"action": "select_rows", "keep_rows": [0]},
+            },
+            "top_level": {"parent": "keep", "origin": "keep"},
+            "nickname": "disable",
+        }
+        policy = {"version": 1, "archives": {digest: entry}}
+
+        def run():
+            self.policy.write_text(json.dumps(policy), encoding="utf-8")
+            return subprocess.run([sys.executable, SCRIPT, self.archive, self.policy, self.output],
+                                  capture_output=True, text=True)
+
+        entry["variables"]["songs"]["action"] = "review"
+        self.assertEqual(run().returncode, 1)
+        self.assertFalse(self.output.exists())
+        entry["variables"]["songs"]["action"] = "select_rows"
+        result = run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+        _, data = ent_package.read_archive(self.output, capture_project=True)
+        cleaned = json.loads(data)
+        self.assertEqual(cleaned["variables"][0]["value"], "")
+        self.assertIs(cleaned["variables"][0]["isRealTime"], False)
+        self.assertEqual(cleaned["variables"][1]["array"], ["song-fixture"])
+        self.assertEqual(cleaned["variables"][2], original["variables"][2])
+        self.assertEqual(cleaned["origin"], original["origin"])
+        self.assertEqual(cleaned["parent"], original["parent"])
+        block = json.loads(cleaned["objects"][0]["script"])[0][0]
+        self.assertEqual((block["id"], block["type"], block["params"]), ("n", "text", [""]))
 
     def test_validation_errors_do_not_echo_json_keys(self):
         self.make_archive(b'{"SYNTHETIC-PRIVATE-VALUE":1,"SYNTHETIC-PRIVATE-VALUE":2}')

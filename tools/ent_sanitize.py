@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clear explicitly approved list contents in a private copy of an Entry archive."""
+"""Reset explicitly approved user data in a private copy of an Entry archive."""
 import argparse
 import hashlib
 import json
@@ -36,6 +36,8 @@ def load_policy(path):
     if path.stat().st_size > 65536:
         raise SanitizeError("policy exceeds size limit")
     policy = load_json(path.read_text(encoding="utf-8"))
+    if isinstance(policy, dict) and policy.get("version") == 1 and isinstance(policy.get("archives"), dict):
+        return policy
     if not isinstance(policy, dict) or set(policy) != {"source_sha256", "clear_list_ids"}:
         raise SanitizeError("policy must specify source_sha256 and clear_list_ids")
     digest, ids = policy["source_sha256"], policy["clear_list_ids"]
@@ -47,27 +49,74 @@ def load_policy(path):
         or len(ids) != len(set(ids))
     ):
         raise SanitizeError("policy must specify unique nonempty list IDs")
-    return digest, set(ids)
+    return {"archives": {digest: {"variables": {key: {"action": "clear"} for key in ids}}}}
 
 
-def clear_lists(project, ids):
+def plan_changes(project, entry):
     variables = project.get("variables") if isinstance(project, dict) else None
     if not isinstance(variables, list) or any(not isinstance(record, dict) for record in variables):
         raise SanitizeError("unexpected project variable schema")
-    targets = {}
-    for record in variables:
+    rules = entry.get("variables")
+    if not isinstance(rules, dict) or not rules:
+        raise SanitizeError("archive policy must classify its variables")
+    top = entry.get("top_level", {})
+    if not isinstance(top, dict) or any(
+        key not in {"parent", "origin", "user"} or action != "keep"
+        for key, action in top.items()
+    ):
+        raise SanitizeError("top-level metadata requires review before packaging")
+
+    edits, seen = {}, set()
+    removed = 0
+    reset_values = {"empty_text": "", "zero": 0, "false": False}
+    for index, record in enumerate(variables):
         key = record.get("id")
-        if not isinstance(key, str) or key not in ids:
+        shared = record.get("isCloud") is True or record.get("isRealTime") is True
+        if not isinstance(key, str) or key not in rules:
+            if shared:
+                raise SanitizeError("shared variable has no policy decision")
             continue
-        if key in targets or record.get("variableType") != "list" or not isinstance(record.get("array"), list):
-            raise SanitizeError("approved target has ambiguous ID or unexpected list schema")
-        targets[key] = record
-    if targets.keys() != ids:
-        raise SanitizeError("one or more approved list IDs are missing")
-    removed = sum(len(record["array"]) for record in targets.values())
-    for record in targets.values():
-        record["array"] = []
-    return removed
+        rule = rules[key]
+        if key in seen or not isinstance(rule, dict) or rule.get("name", record.get("name")) != record.get("name"):
+            raise SanitizeError("ambiguous variable policy")
+        seen.add(key)
+        action = rule.get("action")
+        if action not in {"clear", "keep", "select_rows"}:
+            raise SanitizeError("variable policy decision pending or unsupported")
+        changes = {}
+        if action in {"clear", "select_rows"}:
+            if record.get("variableType") == "list" and isinstance(record.get("array"), list):
+                rows = rule.get("keep_rows", []) if action == "select_rows" else []
+                if not isinstance(rows, list) or any(
+                    type(row) is not int or not 0 <= row < len(record["array"]) for row in rows
+                ) or rows != sorted(set(rows)):
+                    raise SanitizeError("invalid reviewed row selection")
+                changes["array"] = [record["array"][row] for row in rows]
+                removed += len(record["array"]) - len(rows)
+                if rows:
+                    changes["keep_rows"] = rows
+            elif action == "clear" and record.get("variableType") == "variable":
+                reset = rule.get("reset")
+                if not isinstance(reset, str) or reset not in reset_values:
+                    raise SanitizeError("scalar reset requires an explicit neutral type")
+                value = reset_values[reset]
+                if type(record.get("value")) is not type(value) or (
+                    rule.get("category") == "credential" and reset != "empty_text"
+                ):
+                    raise SanitizeError("scalar reset does not match the approved field schema")
+                changes["value"] = value
+            else:
+                raise SanitizeError("unexpected reset field schema")
+        cloud = rule.get("cloud", "local" if action != "keep" else "keep")
+        if cloud not in {"keep", "local"} or (action != "keep" and cloud != "local"):
+            raise SanitizeError("reset data must be isolated from cloud storage")
+        if cloud == "local":
+            changes.update({key: False for key in ("isCloud", "isRealTime") if record.get(key) is True})
+        if changes:
+            edits[index] = changes
+    if seen != rules.keys():
+        raise SanitizeError("one or more policy targets are missing")
+    return edits, removed
 
 
 def spans(text, start, *, object_members=False):
@@ -94,18 +143,83 @@ def spans(text, start, *, object_members=False):
         cursor = skip(cursor + 1)
 
 
-def replace_arrays(data, project, ids):
+def disable_nickname(source):
+    """Replace the Entry nickname reporter with a native empty text reporter."""
+    parsed = load_json(source)
+    positions = []
+
+    def visit(node, offset):
+        if isinstance(node, list):
+            for child, (_, (start, _)) in zip(node, spans(source, offset), strict=True):
+                visit(child, start)
+        elif isinstance(node, dict):
+            fields = dict(spans(source, offset, object_members=True))
+            if node.get("type") == "get_nickname":
+                if node.get("params") != [] or node.get("statements") != []:
+                    raise SanitizeError("unexpected nickname reporter schema")
+                positions.extend(((*fields["type"], '"text"'), (*fields["params"], '[""]')))
+                return
+            for key in ("params", "statements"):
+                if key in fields:
+                    visit(node[key], fields[key][0])
+
+    visit(parsed, len(source) - len(source.lstrip(" \t\r\n")))
+    for left, right, replacement in sorted(positions, reverse=True):
+        source = source[:left] + replacement + source[right:]
+    return source, len(positions) // 2
+
+
+def plan_nickname(project, entry):
+    mode = entry.get("nickname", "keep")
+    if mode not in {"keep", "disable"}:
+        raise SanitizeError("nickname behavior requires review")
+    edits = {}
+    count = 0
+    if mode == "disable":
+        for section, field in (("objects", "script"), ("functions", "content")):
+            records = project.get(section, [])
+            if not isinstance(records, list):
+                raise SanitizeError("unexpected nickname script schema")
+            for index, record in enumerate(records):
+                if not isinstance(record, dict) or not isinstance(record.get(field), str):
+                    raise SanitizeError("unexpected nickname script schema")
+                raw = record[field]
+                if not raw:
+                    continue
+                text, changed = disable_nickname(raw)
+                if changed:
+                    edits.setdefault(section, {})[index] = {field: text}
+                    count += changed
+    return edits, count
+
+
+def replace_fields(data, edits):
     text = data.decode("utf-8-sig")
     start = len(text) - len(text.lstrip(" \t\r\n"))
     members = dict(spans(text, start, object_members=True))
     positions = []
-    for record, (_, (offset, _)) in zip(
-        project["variables"], spans(text, members["variables"][0]), strict=True
-    ):
-        if isinstance(record.get("id"), str) and record["id"] in ids:
-            positions.append(dict(spans(text, offset, object_members=True))["array"])
-    for left, right in reversed(positions):
-        text = text[:left] + "[]" + text[right:]
+    for section, records in edits.items():
+        for index, (_, (offset, _)) in enumerate(spans(text, members[section][0])):
+            if index not in records:
+                continue
+            changes = records[index]
+            fields = dict(spans(text, offset, object_members=True))
+            for field, value in changes.items():
+                if field == "keep_rows":
+                    continue
+                left, right = fields[field]
+                if field == "array" and changes.get("keep_rows"):
+                    # Keep approved rows' exact JSON spelling, including numbers.
+                    originals = list(spans(text, left))
+                    replacement = ",".join(
+                        text[originals[row][1][0]:originals[row][1][1]]
+                        for row in changes["keep_rows"]
+                    )
+                    positions.append((left, right, "[" + replacement + "]"))
+                else:
+                    positions.append((left, right, json.dumps(value, allow_nan=False)))
+    for left, right, replacement in sorted(positions, reverse=True):
+        text = text[:left] + replacement + text[right:]
     encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
     return text.encode(encoding)
 
@@ -113,20 +227,28 @@ def replace_arrays(data, project, ids):
 def sanitize(source, policy, output):
     if os.path.lexists(output):
         raise SanitizeError("output must be a new file")
-    digest, ids = load_policy(policy)
+    policy = load_policy(policy)
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         scratch = Path(scratch)
         snapshot = scratch / "original.ent"
         shutil.copyfile(source, snapshot)
-        if sha256(snapshot) != digest:
+        entry = policy["archives"].get(sha256(snapshot))
+        if not isinstance(entry, dict):
             raise SanitizeError("source SHA-256 does not match the policy")
         original_links = {}
         original, data = read_archive(snapshot, capture_project=True, links=original_links)
         if PROJECT in original_links.values():
             raise SanitizeError("project JSON has a hard-link alias")
         project = load_json(data.decode("utf-8-sig"))
-        removed = clear_lists(project, ids)
-        encoded = replace_arrays(data, project, ids)
+        records, removed = plan_changes(project, entry)
+        edits, nickname_count = plan_nickname(project, entry)
+        edits["variables"] = records
+        encoded = replace_fields(data, edits)
+        for section, items in edits.items():
+            for index, changes in items.items():
+                project[section][index].update(
+                    (field, value) for field, value in changes.items() if field != "keep_rows"
+                )
         if load_json(encoded.decode("utf-8-sig")) != project:
             raise SanitizeError("unexpected change outside approved arrays")
         if len(encoded) > MAX_PROJECT:
@@ -150,7 +272,7 @@ def sanitize(source, policy, output):
             raise SanitizeError("unexpected change to project JSON")
         candidate.chmod(0o600)
         os.link(candidate, output)
-    print(f"Lists processed: {len(ids)}. Rows removed: {removed}.")
+    print(f"Records updated: {len(records)}. Rows removed: {removed}. Nickname reporters reset: {nickname_count}.")
 
 
 def main():
