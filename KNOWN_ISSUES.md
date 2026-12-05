@@ -32,7 +32,7 @@
 ## 원본 (v0.4.3e)
 
 ### KI-004: 모바일/태블릿 셸 입력이 명령을 실행하지 못함
-- 상태: open · bug · **major**
+- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · bug · **major**
 - 위치: shell › screen T3, shell › bg1 T1 (0.4.3e에서 추가)
 - 내용: `ask_and_wait` 답을 `셸 출력`으로 화면에 찍은 뒤 `셸 명령 실행`을 부른다. 그런데 `셸 입력줄`에 답을 넣지 않는다. 그래서 이전 입력줄(보통 빈 문자열)이 실행된다.
 - 기대: 답이 `셸 입력줄`로 들어가 실행되고, 프롬프트가 다시 출력돼야 한다.
@@ -40,14 +40,14 @@
 - Issue: #8
 
 ### KI-005: 위쪽 화살표(키 38)가 capsLock을 토글함
-- 상태: open · bug · minor
+- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · bug · minor
 - 위치: shell › keyb (`when_some_key_pressed("38")`)
 - 내용: Caps Lock 키 코드는 20이다. 38은 ArrowUp이라 방향키를 누르면 대소문자가 바뀐다. 이 키를 history 탐색에 쓰려 했던 것인지는 🔶.
 - 근거: ✅
 - Issue: #9
 
 ### KI-006: 도달할 수 없는 중복 셸 명령 분기와 버전 문자열 불일치
-- 상태: open · structure · minor
+- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · structure · minor
 - 위치: 함수 `셸 명령 실행`
 - 내용: `help`, `whoami`, `id`, `hostname`, `uname`은 if-else 사슬에 두 번 나온다. 뒤쪽 분기는 앞에서 먼저 걸려 실행되지 않는다. 두 명령 세트("EntryLinux" 계열)가 합쳐진 흔적이다. reboot 메시지, `neofetch`, `uname` 출력의 버전 문자열은 `0.3.5e`다 (프로젝트는 0.4.3e).
 - 기대: 하나만 남기고, 버전은 상수 변수 한 곳에서 관리.
@@ -62,7 +62,7 @@
 - Issue: #11
 
 ### KI-008: 셸 `lock`이 잠금 화면이 아니라 welcome으로 이동
-- 상태: open · ux · minor
+- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · ux · minor
 - 위치: 함수 `셸 명령 실행` (`lock`, `logout` 분기 모두 `start_scene(#welcome)`)
 - 내용: 전원 메뉴의 잠금은 #lock으로 간다. 그런데 셸 `lock`은 `logout`과 똑같이 동작한다.
 - 기대: `lock` → #lock, `logout` → #welcome (DoubDu 확인 필요).
@@ -70,7 +70,7 @@
 - Issue: #12
 
 ### KI-009: 셸 디버그 오버레이 기본 활성화와 부적절한 문구
-- 상태: open · ux · major (공개 프로젝트 기준)
+- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · ux · major (공개 프로젝트 기준)
 - 위치: shell › ovlay
 - 내용: `디버그 모드` 초기값이 1이라 FPS/버퍼 오버레이가 매 프레임 그려진다. 한 분기에 부적절한 문구가 들어 있다. 이 분기는 `입력 버퍼`가 항상 비어 있어 현재는 도달하지 않는다. FPS 측정 스레드는 `when_run_button_click`으로 시작하므로 장면 전환 뒤에는 다시 시작되지 않을 수 있다 🔶.
 - 기대: 기본은 끄고, 문구는 제거한다.
