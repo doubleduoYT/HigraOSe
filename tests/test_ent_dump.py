@@ -1,6 +1,7 @@
 """ent_dump 단위 테스트 (합성 데이터, 도구 로직만 검증)."""
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -21,7 +22,20 @@ class EntDumpTest(unittest.TestCase):
         self.assertIn("when_message_cast(!boot_done)", self.text)
         self.assertIn("start_scene(#Desktop)", self.text)
         self.assertIn("set_variable($boot_stage, 1)", self.text)
-        self.assertIn("add_value_to_list(\"kernel\", @syslog)", self.text)
+        self.assertIn("add_value_to_list(\"kernel\", @syslog)", self.text)  # 짧은 식별자는 그대로
+
+    def test_text_masked_by_default(self):
+        project = make_project()
+        project["objects"][0]["script"] = json.dumps([[
+            {"id": "a1", "type": "when_run_button_click", "params": [], "statements": []},
+            {"id": "a2", "type": "dialog", "params": [
+                {"id": "a3", "type": "text", "params": ["비밀 닉네임 hello"]}, "speak"], "statements": []},
+        ]])
+        masked = ent_dump.dump(project)
+        self.assertNotIn("비밀 닉네임", masked)
+        self.assertIn("‹문자 12자›", masked)
+        self.assertIn('"speak"', masked)
+        self.assertIn("비밀 닉네임", ent_dump.dump(project, reveal_text=True))
 
     def test_structure(self):
         self.assertIn("=== [Boot] BootLoader", self.text)

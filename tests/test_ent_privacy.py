@@ -22,14 +22,17 @@ EMAIL = "synthetic@example.invalid"
 def project_bytes() -> bytes:
     # 원본 엔트리처럼 압축 JSON, 실수는 JS 표기(-0.000068) 를 그대로 둔다
     return (
-        '{"objects":[{"id":"o1","name":"bot","script":"[]","sprite":{"pictures":[],"sounds":[]}}],'
+        '{"objects":[{"id":"o1","name":"bot","script":"[]","sprite":{"pictures":[],"sounds":[{"id":"s1","name":"Song A (Remix)"}]}}],'
         '"scenes":[{"id":"s1","name":"main"}],'
         '"variables":['
         '{"id":"acc1","name":"accList","variableType":"list","isCloud":true,"array":[{"data":"' + SECRET + '"},{"data":""}]},'
         '{"id":"rt1","name":"계정","variableType":"list","isRealTime":true,"array":[{"data":"' + EMAIL + '"}]},'
         '{"id":"rt2","name":"클릭","variableType":"variable","isRealTime":true,"value":3},'
         '{"id":"w1","name":"V7_W","variableType":"list","array":[{"data":-0.000068},{"data":0.5},{"data":1e-7}]},'
-        '{"id":"v1","name":"셸 사용자","variableType":"variable","value":"guest"}'
+        '{"id":"v1","name":"셸 사용자","variableType":"variable","value":"guest"},'
+        '{"id":"rt3","name":"메시지 내용","variableType":"variable","isRealTime":true,"value":"' + SECRET + '-msg"},'
+        '{"id":"pw","name":"PW","variableType":"variable","isCloud":true,"value":4321},'
+        '{"id":"songs","name":"곡 리스트","variableType":"list","isRealTime":true,"array":[{"data":"Song A (Remix)"},{"data":"' + SECRET + '"},{"data":"Song A (Remix"}]}'
         '],"messages":[],"functions":[],"speed":60,"user":"u-synthetic","parent":"p","origin":"o"}'
     ).encode()
 
@@ -54,13 +57,16 @@ def write_ent(path: Path, data: bytes) -> None:
 
 def policy_for(path: Path, rules: dict, top: dict | None = None) -> dict:
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    return {"version": 1, "archives": {sha: {"file": path.name, "variables": rules, "top_level": top or {}}}}
+    return {"version": 2, "archives": {sha: {"file": path.name, "variables": rules, "top_level": top or {}}}}
 
 
 GOOD_RULES = {
-    "acc1": {"name": "accList", "action": "clear"},
-    "rt1": {"name": "계정", "action": "clear"},
-    "rt2": {"name": "클릭", "action": "keep"},
+    "acc1": {"name": "accList", "kind": "list", "action": "clear"},
+    "rt1": {"name": "계정", "kind": "list", "action": "clear"},
+    "rt2": {"name": "클릭", "kind": "variable", "action": "keep"},
+    "rt3": {"name": "메시지 내용", "kind": "variable", "action": "clear", "reset": ""},
+    "pw": {"name": "PW", "kind": "variable", "action": "clear", "reset": ""},
+    "songs": {"name": "곡 리스트", "kind": "list", "action": "keep_matching", "match": "sound_names"},
 }
 
 
@@ -117,6 +123,9 @@ class PrivacyTest(unittest.TestCase):
         project = json.loads(clean)
         cleared = {v["id"]: v for v in project["variables"]}
         self.assertEqual(cleared["acc1"]["array"], [])
+        self.assertEqual(cleared["rt3"]["value"], "")  # 문자 변수 → 빈 문자열
+        self.assertEqual(cleared["pw"]["value"], "")  # 암호는 숫자 0 이 아니라 빈 문자열
+        self.assertEqual([i["data"] for i in cleared["songs"]["array"]], ["Song A (Remix)", "Song A (Remix"])
         self.assertTrue(cleared["acc1"]["isCloud"])  # 스키마(플래그·ID) 유지
         with tarfile.open(out_ent, "r:gz") as tar:
             link = tar.getmember("temp/ab/cd/sound/b.mp3")
@@ -133,7 +142,7 @@ class PrivacyTest(unittest.TestCase):
         self.assertEqual(a.read_bytes(), b.read_bytes())
 
     def test_refuses_undecided_cloud_or_realtime(self):
-        pol = self.write_policy({"acc1": {"name": "accList", "action": "clear"}})
+        pol = self.write_policy({k: v for k, v in GOOD_RULES.items() if k != "rt1"})
         rc, out = self.run_cli("sanitize", self.src, self.dir / "x.ent", "--policy", pol)
         self.assertEqual(rc, 3)
         self.assertIn("rt1", out)
@@ -195,6 +204,25 @@ class PrivacyTest(unittest.TestCase):
         other.write_bytes(gzip.compress(raw.getvalue()))
         rc, out = self.run_cli("verify", self.src, other, "--policy", pol)
         self.assertEqual(rc, 0, out)
+
+    def test_variable_clear_requires_typed_reset(self):
+        rules = dict(GOOD_RULES, rt3={"name": "메시지 내용", "kind": "variable", "action": "clear"})
+        rc, _ = self.run_cli("sanitize", self.src, self.dir / "x.ent", "--policy", self.write_policy(rules))
+        self.assertEqual(rc, 1)  # 정책 로드 단계에서 거부
+        rules = dict(GOOD_RULES, rt3={"name": "메시지 내용", "kind": "variable", "action": "clear", "reset": "x"})
+        self.assertEqual(self.run_cli("sanitize", self.src, self.dir / "y.ent", "--policy", self.write_policy(rules))[0], 1)
+
+    def test_kind_mismatch_is_refused(self):
+        rules = dict(GOOD_RULES, rt2={"name": "클릭", "kind": "list", "action": "keep"})
+        self.assertEqual(self.run_cli("sanitize", self.src, self.dir / "x.ent", "--policy", self.write_policy(rules))[0], 3)
+
+    def test_is_system_song(self):
+        names = {"Song A (Remix)"}
+        self.assertTrue(ent_privacy.is_system_song("Song A (Remix)", names))
+        self.assertTrue(ent_privacy.is_system_song("Song A (Remix", names))
+        self.assertFalse(ent_privacy.is_system_song("Song A", names))  # 너무 많이 잘림
+        self.assertFalse(ent_privacy.is_system_song("So", {"So!"}))  # 너무 짧음
+        self.assertFalse(ent_privacy.is_system_song("other", names))
 
     def test_rejects_unsafe_member(self):
         bad = self.dir / "evil.ent"

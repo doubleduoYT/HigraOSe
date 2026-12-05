@@ -16,11 +16,19 @@
   오브젝트 `&이름`, 소리 `♪이름`, 모양 `▣이름`, 함수 호출 `call 함수이름(...)`
 - 숫자/문자 블록은 리터럴로, 변수 읽기는 `$이름`으로 줄여 표시
 - 블록 좌표(x, y)와 블록 ID 는 출력하지 않는다 (diff 잡음 제거)
+
+개인정보 (Issue #19)
+- 기본 출력은 문자 리터럴과 자유 문자열 파라미터를 `‹문자 N자›` 로 가린다. 스크립트 안에
+  닉네임·메시지 같은 값이 하드코딩돼 있어도 덤프·로그·CI 로 새지 않게 하기 위해서다.
+  연산자·드롭다운 같은 짧은 ASCII 식별자(`EQUAL`, `x`, `round`)와 숫자는 그대로 둔다.
+- 비공개 로컬 리뷰에서만 `--reveal-text` 로 원문을 본다. 그 출력은 커밋·공유하지 않는다.
+- 변수·리스트에 저장된 값은 어떤 모드에서도 출력하지 않는다.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,8 +37,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ent_inspect import _function_name, load_project, parse_script  # noqa: E402
 
 
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,15}")
+
+
+def mask(text: str) -> str:
+    return f"‹문자 {len(text)}자›"
+
+
 class Names:
-    def __init__(self, project: dict) -> None:
+    def __init__(self, project: dict, reveal_text: bool = False) -> None:
+        self.reveal_text = reveal_text
         self.map: dict[str, str] = {}
         for s in project.get("scenes") or []:
             self.map[s["id"]] = f"#{s.get('name', '')}"
@@ -53,6 +69,12 @@ class Names:
     def resolve(self, s: str) -> str:
         return self.map.get(s, s)
 
+    def literal(self, s: str) -> str:
+        """이름으로 풀리지 않은 문자열: 식별자·숫자는 그대로, 나머지는 기본적으로 가린다."""
+        if self.reveal_text or s == "" or IDENT.fullmatch(s) or re.fullmatch(r"-?\d+(\.\d+)?", s):
+            return json.dumps(s, ensure_ascii=False)
+        return mask(s)
+
 
 def render_value(p: Any, names: Names) -> str:
     if p is None:
@@ -61,7 +83,7 @@ def render_value(p: Any, names: Names) -> str:
         return render_expr(p, names)
     if isinstance(p, str):
         resolved = names.resolve(p)
-        return resolved if resolved != p else json.dumps(p, ensure_ascii=False)
+        return resolved if resolved != p else names.literal(p)
     if isinstance(p, list):
         return "[" + ", ".join(render_value(x, names) for x in p) + "]"
     return json.dumps(p, ensure_ascii=False)
@@ -72,7 +94,9 @@ def render_expr(block: dict, names: Names) -> str:
     params = [p for p in (block.get("params") or [])]
     if btype in ("number", "text", "angle") and params:
         v = params[0]
-        return str(v) if btype != "text" else json.dumps(v, ensure_ascii=False)
+        if btype != "text":
+            return str(v)
+        return names.literal(str(v)) if not names.reveal_text else json.dumps(v, ensure_ascii=False)
     if btype == "True":
         return "true"
     if btype == "False":
@@ -106,8 +130,8 @@ def render_thread(thread: list[dict], names: Names, indent: int = 0) -> list[str
     return lines
 
 
-def dump(project: dict, scene: str | None = None, obj: str | None = None) -> str:
-    names = Names(project)
+def dump(project: dict, scene: str | None = None, obj: str | None = None, reveal_text: bool = False) -> str:
+    names = Names(project, reveal_text)
     scenes = {s["id"]: s.get("name", "") for s in project.get("scenes") or []}
     out: list[str] = []
     for o in project.get("objects") or []:
@@ -137,13 +161,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--scene", help="장면 이름으로 필터")
     ap.add_argument("--object", help="오브젝트 이름으로 필터")
     ap.add_argument("-o", "--output", type=Path)
+    ap.add_argument("--reveal-text", action="store_true",
+                    help="문자 리터럴 원문 표시 (비공개 로컬 리뷰 전용, 출력을 커밋·공유하지 말 것)")
     args = ap.parse_args(argv)
     try:
         project = load_project(args.path)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 1
-    text = dump(project, args.scene, args.object)
+    text = dump(project, args.scene, args.object, args.reveal_text)
     if args.output:
         args.output.write_text(text + "\n", encoding="utf-8")
     else:

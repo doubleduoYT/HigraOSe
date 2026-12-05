@@ -1,74 +1,86 @@
 {
-  "version": 1,
-  "description": "Issue #19 사용자 데이터 정리 정책 (제안). 원본 SHA-256별로 클라우드·실시간 변수와 리스트를 하나하나 결정한다. 값은 이 파일에 넣지 않는다. 승인: DoubDu.",
-  "status": "proposed — DoubDu 승인 전에는 정리본을 공개하지 않는다",
+  "version": 2,
+  "description": "Issue #19 사용자 데이터 정리 정책. 원본 SHA-256별로 클라우드·실시간 변수와 리스트를 하나하나 결정한다. 값·값의 해시·예시는 이 파일에 넣지 않는다. DoubDu 방침(2026-12-05): 닉네임·계정·메시지·음성·암호 추정 데이터 제거, 종류에 맞는 초기화, HGAI·가중치·스펙트럼·VFS 보존, 곡 리스트는 확인된 시스템 음악만 유지, parent/origin 유지, user 검토.",
+  "status": "policy v2 — 방침 반영 완료, 정리본 해시는 '후보'이며 공개·Release 반영은 DoubDu 승인 후",
   "actions": {
-    "clear": "리스트는 빈 배열, 변수는 0 으로",
+    "clear": "리스트는 [], 변수는 reset 값(문자 \"\", 숫자 0)으로",
     "keep": "그대로 둠",
+    "keep_matching": "리스트에서 match 조건(sound_names: 같은 프로젝트의 소리 이름과 같거나, 소리 이름의 앞부분이면서 끝 2글자 이내만 짧은 항목)만 남김",
     "review": "결정 대기, 이 상태가 하나라도 있으면 정리 거부"
   },
-  "top_level_note": "user(소유자 Entry 계정 ID), parent/origin(프로젝트 계보 ID)은 개인 데이터가 아닌 공개 식별자로 보고 기본 keep. 제거 여부는 DoubDu 결정. remove 로 바꾸면 키를 삭제한다.",
+  "top_level_note": "parent/origin: 원작 계보 보존을 위해 keep (DoubDu). user: 소유자 계정 ID. 공개 필요성이 없고 2.0.6 원본은 user 없이 내보내져 있으므로 remove 를 제안한다. 엔트리 가져오기 호환성은 #18 A1 에서 실행 확인 전까지 미검증.",
   "archives": {
     "e8cbd5026fb3c7656971fa99e652f8be6db4939f768d14196be7c03182afe200": {
       "file": "HG-OS-v1.5.7.ent",
       "variables": {
         "i5du": {
           "name": "ㅗ",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "z8j2": {
           "name": "통화",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "fqc6": {
           "name": "음성",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
         },
         "rvli": {
           "name": "PW",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "credential",
-          "reason": "클라우드 변수. 암호 용도로 보임. 실제 사용 중인 암호면 교체 필요"
+          "reason": "클라우드 변수. 암호 용도로 보임. 어떤 블록도 읽지 않음(정적). 숫자 0 대신 빈 문자열로 초기화. 실제 쓰던 암호면 교체 권장"
         },
         "e3zt": {
           "name": "메시지3",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 사용자 메시지와 시각"
         },
         "0r8v": {
           "name": "계정",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 계정 정보(이메일 형태 포함 가능)"
         },
         "xiy1": {
           "name": "봐주셔서감사",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 방문자가 남긴 문자열로 보임"
         },
         "yyu2": {
           "name": "계정",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         },
         "nu13": {
           "name": "메시지 뜨기",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         }
       },
       "top_level": {
-        "user": "keep",
+        "user": "remove",
         "parent": "keep",
         "origin": "keep"
       }
@@ -78,67 +90,80 @@
       "variables": {
         "i5du": {
           "name": "ㅗ",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "z8j2": {
           "name": "통화",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "fqc6": {
           "name": "음성",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
         },
         "rvli": {
           "name": "PW",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "credential",
-          "reason": "클라우드 변수. 암호 용도로 보임. 실제 사용 중인 암호면 교체 필요"
+          "reason": "클라우드 변수. 암호 용도로 보임. 어떤 블록도 읽지 않음(정적). 숫자 0 대신 빈 문자열로 초기화. 실제 쓰던 암호면 교체 권장"
         },
         "e3zt": {
           "name": "메시지3",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 사용자 메시지와 시각"
         },
         "0r8v": {
           "name": "계정",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 계정 정보(이메일 형태 포함 가능)"
         },
         "xiy1": {
           "name": "봐주셔서감사",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 방문자가 남긴 문자열로 보임"
         },
         "yyu2": {
           "name": "계정",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         },
         "nu13": {
           "name": "메시지 뜨기",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         },
         "95ra": {
           "name": "ㄹㄹㄹ",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         }
       },
       "top_level": {
-        "user": "keep",
+        "user": "remove",
         "parent": "keep",
         "origin": "keep"
       }
@@ -148,85 +173,101 @@
       "variables": {
         "i5du": {
           "name": "ㅗ",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "z8j2": {
           "name": "통화",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "fqc6": {
           "name": "음성",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 다른 사용자가 쓴 문자열이 저장될 수 있음"
         },
         "rvli": {
           "name": "PW",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "credential",
-          "reason": "클라우드 변수. 암호 용도로 보임. 실제 사용 중인 암호면 교체 필요"
+          "reason": "클라우드 변수. 암호 용도로 보임. 어떤 블록도 읽지 않음(정적). 숫자 0 대신 빈 문자열로 초기화. 실제 쓰던 암호면 교체 권장"
         },
         "e3zt": {
           "name": "메시지3",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 사용자 메시지와 시각"
         },
         "0r8v": {
           "name": "계정",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 계정 정보(이메일 형태 포함 가능)"
         },
         "xiy1": {
           "name": "봐주셔서감사",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 방문자가 남긴 문자열로 보임"
         },
         "yyu2": {
           "name": "계정",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         },
         "nu13": {
           "name": "메시지 뜨기",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         },
         "95ra": {
           "name": "ㄹㄹㄹ",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "4h6j": {
           "name": "메시지 수",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "wcyw": {
           "name": "메시지 내용",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 사용자 메시지"
         },
         "kxhf": {
           "name": "ㄷㄷ",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트(현재 비어 있음). 다른 사용자가 쓸 수 있는 공유 저장소"
         }
       },
       "top_level": {
-        "user": "keep",
+        "user": "remove",
         "parent": "keep",
         "origin": "keep"
       }
@@ -236,169 +277,204 @@
       "variables": {
         "i5du": {
           "name": "ㅗ",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "z8j2": {
           "name": "통화",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "fqc6": {
           "name": "음성",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         },
         "e3zt": {
           "name": "메시지3",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 사용자 메시지와 시각"
         },
         "0r8v": {
           "name": "계정2",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 계정 정보(이메일 형태 포함)"
         },
         "z6nn": {
           "name": "계정",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "실시간 리스트. 계정 정보"
         },
         "c9mi": {
           "name": "계정1",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "클라우드 리스트. 계정 정보"
         },
         "kj22": {
           "name": "곡 요청",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "클라우드 리스트. 사용자가 보낸 요청"
         },
         "v8si": {
           "name": "앱 요청",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "클라우드 리스트. 사용자가 보낸 요청"
         },
         "ds6y": {
           "name": "곡 리스트",
-          "action": "review",
+          "kind": "list",
+          "action": "keep_matching",
+          "match": "sound_names",
           "category": "system-data",
-          "reason": "실시간 리스트. 항목 7개 중 5개가 프로젝트 소리 이름과 같음 → 시스템 데이터로 보이나 나머지 2개 미확인. DoubDu 확인 후 keep/clear"
+          "reason": "실시간 리스트. 같은 프로젝트의 소리 이름과 같거나 소리 이름 끝 2글자 이내(닫는 괄호)만 잘린 항목만 시스템 음악 데이터로 보고 남긴다 (현재 7개 모두 해당: 정확히 일치 5, 끝 ')' 누락 2). 조건에 맞지 않는 항목은 제거 (DoubDu 방침)"
         },
         "42s2": {
           "name": "클릭",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "6fr6": {
           "name": "마우스Y",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "e01t": {
           "name": "마우스X",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "h8tf": {
           "name": "시간1",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "okqn": {
           "name": "온라인 상태",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "4h6j": {
           "name": "메시지 수",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "실시간 숫자 상태(플래그·카운터·좌표). 개인 식별 정보 없음. 초기값을 바꾸면 동작이 달라질 수 있어 유지"
         },
         "95h0": {
           "name": "발신자",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 발신자 식별 문자열"
         },
         "0e6r": {
           "name": "수신자",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 수신자 식별 문자열"
         },
         "4b4a": {
           "name": "?",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         },
         "agrz": {
           "name": "계정",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 계정 정보"
         },
         "95ra": {
           "name": "ㄹㄹㄹ",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수"
         },
         "wcyw": {
           "name": "메시지 내용",
+          "kind": "variable",
           "action": "clear",
+          "reset": "",
           "category": "user-data",
           "reason": "실시간 문자 변수. 사용자 메시지"
         },
         "yyu2": {
           "name": "계정1",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수(클라우드 아님)"
         },
         "u1lx": {
           "name": "계정설정4",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수"
         },
         "hfsp": {
           "name": "계정설정3",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수"
         },
         "xfkd": {
           "name": "계정설정2",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수"
         },
         "so1k": {
           "name": "계정설정1",
+          "kind": "variable",
           "action": "keep",
           "category": "shared-state",
           "reason": "로컬 숫자 변수"
         }
       },
       "top_level": {
-        "user": "keep",
+        "user": "remove",
         "parent": "keep",
         "origin": "keep"
       }
@@ -408,13 +484,14 @@
       "variables": {
         "xgsl": {
           "name": "accList",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "클라우드 리스트. welcome 시작 버튼이 get_nickname() 을 추가함"
         }
       },
       "top_level": {
-        "user": "keep",
+        "user": "remove",
         "parent": "keep",
         "origin": "keep"
       }
@@ -424,13 +501,14 @@
       "variables": {
         "xgsl": {
           "name": "accList",
+          "kind": "list",
           "action": "clear",
           "category": "user-data",
           "reason": "클라우드 리스트. welcome 시작 버튼이 get_nickname() 을 추가함"
         }
       },
       "top_level": {
-        "user": "keep",
+        "user": "remove",
         "parent": "keep",
         "origin": "keep"
       }

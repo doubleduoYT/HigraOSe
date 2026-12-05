@@ -35,7 +35,17 @@ PROJECT = "temp/project.json"
 MAX_STREAM = 512 * 1024 * 1024
 MAX_PROJECT = 64 * 1024 * 1024
 MAX_MEMBERS = 50_000
-ACTIONS = {"clear", "keep", "review"}
+ACTIONS = {"clear", "keep", "review", "keep_matching"}
+RESETS = ("", 0)  # 변수 초기화 값: 문자 변수는 "", 숫자 변수는 0
+MATCHES = {"sound_names"}
+PREFIX_TOLERANCE = 2  # 소리 이름 끝의 2글자 이내(예: 닫는 괄호)가 잘린 항목까지 같은 곡으로 본다
+
+
+def is_system_song(item: str, names: set[str]) -> bool:
+    """item 이 같은 프로젝트의 소리 이름과 같거나, 소리 이름의 앞부분이고 끝 2글자 이내만 짧으면 True."""
+    if item in names:
+        return True
+    return len(item) >= 4 and any(n.startswith(item) and len(n) - len(item) <= PREFIX_TOLERANCE for n in names)
 TOP_ACTIONS = {"keep", "remove"}
 
 SENSITIVE_NAME = re.compile(r"계정|메시지|메세지|acc|pw|password|비번|비밀|닉네임|nickname|요청|발신|수신|채팅|방명록|감사", re.I)
@@ -251,14 +261,18 @@ def classify(project: dict) -> list[dict]:
 
 def load_policy(path: Path) -> dict:
     policy = json.loads(path.read_text(encoding="utf-8"))
-    if policy.get("version") != 1 or not isinstance(policy.get("archives"), dict):
-        raise PrivacyError("정책 형식 오류 (version 1, archives 객체 필요)")
+    if policy.get("version") != 2 or not isinstance(policy.get("archives"), dict):
+        raise PrivacyError("정책 형식 오류 (version 2, archives 객체 필요)")
     for digest, entry in policy["archives"].items():
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise PrivacyError(f"정책 키는 SHA-256 이어야 함: {digest!r}")
         for vid, rule in (entry.get("variables") or {}).items():
             if rule.get("action") not in ACTIONS:
                 raise PrivacyError(f"{entry.get('file')}: {vid} 의 action 이 잘못됨")
+            if rule["action"] == "clear" and rule.get("kind") == "variable" and rule.get("reset", None) not in RESETS:
+                raise PrivacyError(f"{entry.get('file')}: {vid} 변수 clear 에는 reset(\"\" 또는 0)이 필요함")
+            if rule["action"] == "keep_matching" and rule.get("match") not in MATCHES:
+                raise PrivacyError(f"{entry.get('file')}: {vid} keep_matching 에는 match 가 필요함")
         for key, action in (entry.get("top_level") or {}).items():
             if action not in TOP_ACTIONS:
                 raise PrivacyError(f"{entry.get('file')}: top_level.{key} 의 action 이 잘못됨")
@@ -285,6 +299,12 @@ def plan(project: dict, entry: dict) -> tuple[list[dict], list[str]]:
         rule = rules.get(r["id"])
         if rule and rule.get("name") not in (None, r["name"]):
             problems.append(f"{r['id']}: 정책 이름과 프로젝트 이름이 다름")
+        if rule and rule.get("kind") not in (None, r["kind"]):
+            problems.append(f"{r['id']}: 정책 종류(kind)와 프로젝트 종류가 다름")
+        if rule and rule["action"] == "clear" and r["kind"] != "list" and rule.get("reset", None) not in RESETS:
+            problems.append(f"{r['id']}: 변수 clear 에 reset 값(\"\" 또는 0)이 없음")
+        if rule and rule["action"] == "keep_matching" and r["kind"] != "list":
+            problems.append(f"{r['id']}: keep_matching 은 리스트에만 쓸 수 있음")
         if r["must_decide"] and not rule:
             problems.append(f"{r['id']} ({r['kind']}): 클라우드/실시간인데 정책 결정 없음")
         if rule and rule["action"] == "review":
@@ -295,21 +315,32 @@ def plan(project: dict, entry: dict) -> tuple[list[dict], list[str]]:
     return rows, problems
 
 
+def sound_names(project: dict) -> set[str]:
+    """프로젝트에 실제로 들어 있는 소리 이름 (시스템 음악 데이터 판정 근거)."""
+    return {str(snd.get("name")) for obj in project.get("objects") or []
+            for snd in (obj.get("sprite") or {}).get("sounds") or [] if snd.get("name")}
+
+
 def apply(project: dict, entry: dict) -> list[dict]:
     rules = entry.get("variables") or {}
     changes = []
     for var in project.get("variables") or []:
         rule = rules.get(var.get("id"))
-        if not rule or rule["action"] != "clear":
+        if not rule or rule["action"] not in ("clear", "keep_matching"):
             continue
         before = len(var.get("array") or []) if var.get("variableType") == "list" else None
-        if var.get("variableType") == "list":
+        if rule["action"] == "keep_matching":
+            allowed = sound_names(project)
+            var["array"] = [item for item in var.get("array") or [] if is_system_song(str(item.get("data")), allowed)]
+        elif var.get("variableType") == "list":
             var["array"] = []
         else:
-            var["value"] = 0
+            var["value"] = rule["reset"]
+        after = len(var["array"]) if before is not None else None
         changes.append({"id": var.get("id"), "name": var.get("name"), "kind": var.get("variableType"),
-                        "action": "clear", "items_before": before,
-                        "items_after": 0 if before is not None else None})
+                        "action": rule["action"], "items_before": before, "items_after": after,
+                        **({"reset_to": "text_empty" if rule["reset"] == "" else "number_zero"}
+                           if before is None else {})})
     for key, action in (entry.get("top_level") or {}).items():
         if action == "remove" and key in project:
             del project[key]
@@ -410,7 +441,16 @@ def cmd_verify(args) -> int:
         if s is None:
             continue
         rule = rules.get(vid)
-        if rule and rule["action"] == "clear":
+        if rule and rule["action"] == "keep_matching":
+            cleared += 1
+            allowed = sound_names(san)
+            orig_items = [str(i.get("data")) for i in o.get("array") or []]
+            kept = [str(i.get("data")) for i in s.get("array") or []]
+            if kept != [x for x in orig_items if is_system_song(x, allowed)]:
+                errors.append(f"{vid}: 남긴 항목이 '프로젝트 소리 이름과 같은 원본 항목'과 다름")
+            if {k: v for k, v in o.items() if k != "array"} != {k: v for k, v in s.items() if k != "array"}:
+                errors.append(f"{vid}: 값 외 필드가 바뀜")
+        elif rule and rule["action"] == "clear":
             cleared += 1
             rest_o = {k: v for k, v in o.items() if k not in ("array", "value")}
             rest_s = {k: v for k, v in s.items() if k not in ("array", "value")}
@@ -418,15 +458,19 @@ def cmd_verify(args) -> int:
                 errors.append(f"{vid}: 값 외 필드가 바뀜")
             if s.get("variableType") == "list" and s.get("array"):
                 errors.append(f"{vid}: 리스트가 비어 있지 않음")
-            if s.get("variableType") != "list" and s.get("value") not in (0, "0", ""):
-                errors.append(f"{vid}: 값이 초기화되지 않음")
+            if s.get("variableType") != "list" and (s.get("value") != rule.get("reset") or
+                                                    type(s.get("value")) is not type(rule.get("reset"))):
+                errors.append(f"{vid}: 값이 정책의 reset 값으로 초기화되지 않음")
         elif o != s:
             errors.append(f"{vid}: 정리 대상이 아닌데 바뀜")
     # 원본의 정리 대상 문자열(3자 이상, 숫자 아님)이 정리본 어디에도 남지 않았는지 — 개수만 보고
     secrets = set()
     for vid, rule in rules.items():
-        if rule["action"] == "clear" and vid in ov:
+        if rule["action"] in ("clear", "keep_matching") and vid in ov:
+            keep_ok = sound_names(orig) if rule["action"] == "keep_matching" else set()
             for v in _values(ov[vid]):
+                if keep_ok and is_system_song(str(v), keep_ok):
+                    continue
                 s = "" if v is None else str(v)
                 if len(s) >= 3 and not re.fullmatch(r"-?\d+(\.\d+)?", s):
                     secrets.add(s)
