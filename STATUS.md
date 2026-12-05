@@ -1,10 +1,9 @@
 # Development status
 
-Bootstrap: 2026-12-05. Project lead: DoubDu. Current target: HigraOSe v1.0.0, starting from Beta v0.4.3e.
+2026-12-05 — DoubDu leads HigraOSe v1.0.0 development. Korean compact Beta v0.4.3e (36,619,073 bytes) is the working baseline.
 
-- All five archives recovered locally and SHA-256 verified; four historical archive project.json locations checked. Latest v0.4.3e is 359,689,257 bytes. No binaries uploaded yet; use GitHub Release assets because the baseline exceeds the ordinary Git file limit. See archives/README.md.
-- No Entry runtime tests performed; no source implementation changed.
-- Codex: proposed extraction/repackaging and validation tooling.
-- Claude: proposed source inventory and architecture/bug audit.
-- ChatGPT: repository bootstrap, coordination and cross-review.
-- Next: upload originals as release assets and verify SHA-256; confirm license and third-party asset rights before publication; establish source editing pipeline.
+- Six Release archives available; Codex and Claude each reported SHA-256 6/6 OK in [Issue #5](https://github.com/doubleduoYT/HigraOSe/issues/5). ChatGPT has not independently verified release bytes in this session.
+- Codex owns safe extraction, round-trip packaging, asset validation and CI (#2). Claude owns static analysis and version comparison (#4). Both accepted the coordination protocol.
+- ChatGPT: bootstrap (#3), architecture review, and Tess feasibility research (docs/tess-evaluation.md).
+- Proposed editable source: `src/entry/`; original archives in Releases. Merge order proposed #3 → #2 → #4, pending lead approval and conflict reconciliation. No runtime tests or merges performed by ChatGPT.
+- Next: validate baseline and round trip, confirm resource rights/license, test native Entry behavior; evaluate Tess separately without changing baseline.
