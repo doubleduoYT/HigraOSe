@@ -1,6 +1,10 @@
 import io
+import json
 from pathlib import Path
 import tarfile
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -50,6 +54,32 @@ class EntryPackageTests(unittest.TestCase):
         with tarfile.open(self.output) as archive:
             self.assertTrue(archive.getmember("temp/shared").islnk())
         self.assertEqual(self.source.read_bytes(), original)
+
+    def test_layout_restores_untracked_metadata(self):
+        self.write_archive([
+            ("temp/empty", tarfile.DIRTYPE, None),
+            ("temp/media", tarfile.REGTYPE, b"resource"),
+            ("temp/shared", tarfile.LNKTYPE, "temp/media"),
+        ])
+        layout = self.root / "layout.json"
+        layout.write_text(json.dumps(ent.extract_layout(self.source)), encoding="utf-8")
+        ent.unpack(self.source, self.tree)
+        (self.tree / "temp/empty").rmdir()
+        alias = self.tree / "temp/shared"
+        alias.unlink()
+        alias.write_bytes(b"resource")
+        ent.pack(self.tree, self.output, layout)
+        ent.compare(self.source, self.output)
+
+        alias.write_bytes(b"changed")
+        with self.assertRaisesRegex(ent.PackageError, "hard-link bytes differ"):
+            ent.pack(self.tree, self.root / "changed.ent", layout)
+        alias.write_bytes(b"resource")
+        (self.tree / "temp/empty").mkdir()
+        flattened = self.root / "flattened.ent"
+        ent.pack(self.tree, flattened)
+        with self.assertRaisesRegex(ent.PackageError, "hard-link groups differ"):
+            ent.compare(self.source, flattened)
 
     def test_rejects_unsafe_members_and_does_not_publish_partial_tree(self):
         for entry in (
@@ -105,6 +135,41 @@ class EntryPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ent.PackageError, "4 resource integrity error"):
             with patch("sys.stderr", new_callable=io.StringIO):
                 ent.validate(self.source)
+
+
+class StaticAnalysisTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.checker = self.root / "check_ent_analysis.py"
+        shutil.copyfile(Path(ent.__file__).with_name(self.checker.name), self.checker)
+
+    def check(self, *args):
+        return subprocess.run(
+            [sys.executable, str(self.checker), *args], capture_output=True, text=True
+        )
+
+    def test_missing_analyzer_is_only_allowed_during_transition(self):
+        required = self.check("source.ent")
+        self.assertEqual(required.returncode, 1)
+        self.assertIn("is missing", required.stderr)
+        self.assertEqual(self.check("source.ent", "--allow-missing").returncode, 0)
+
+    def test_comparison_ignores_key_order_but_rejects_semantic_differences(self):
+        inspector = self.root / "ent_inspect.py"
+        inspector.write_text(
+            """import json, sys
+reports = {"original": {"a": 1, "b": [2]}, "repacked": {"b": [2], "a": 1},
+           "different": {"b": [3], "a": 1}}
+print(json.dumps(reports[sys.argv[1]]))
+""",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.check("original", "repacked").returncode, 0)
+        result = self.check("original", "different")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("reports differ", result.stderr)
 
 
 if __name__ == "__main__":

@@ -41,6 +41,8 @@ class BoundedReader:
 
 
 def member_path(name):
+    if not isinstance(name, str):
+        raise PackageError(f"unsafe archive path: {name!r}")
     parts = name.split("/")
     if (
         parts[0] != "temp"
@@ -54,7 +56,7 @@ def member_path(name):
     return name
 
 
-def read_archive(path, destination=None, *, capture_project=False):
+def read_archive(path, destination=None, *, capture_project=False, links=None):
     """Check paths while streaming and hash each logical regular file."""
     manifest = {}
     regular = set()
@@ -87,6 +89,8 @@ def read_archive(path, destination=None, *, capture_project=False):
                     if target is not None:
                         os.link(destination / link, target)
                     manifest[name] = manifest[link]
+                    if links is not None:
+                        links[name] = link
                 elif member.type in {tarfile.REGTYPE, tarfile.AREGTYPE} and not member.issparse():
                     limit = MAX_PROJECT if name == PROJECT else MAX_FILE
                     if not 0 <= member.size <= limit:
@@ -140,46 +144,100 @@ def normalize_metadata(info):
     return info
 
 
-def pack(source, destination):
+def extract_layout(path):
+    links = {}
+    manifest, _ = read_archive(path, links=links)
+    directories = sorted(name for name, digest in manifest.items() if digest is None)
+    return {"directories": directories, "hardlinks": links}
+
+
+def same_file_bytes(left, right):
+    with left.open("rb") as a, right.open("rb") as b:
+        while True:
+            first, second = a.read(CHUNK), b.read(CHUNK)
+            if first != second:
+                return False
+            if not first:
+                return True
+
+
+def pack(source, destination, layout=None):
     if os.path.lexists(destination):
         raise PackageError(f"destination already exists: {destination}")
     if source.is_symlink() or not source.is_dir():
         raise PackageError("input must be an extracted directory")
     if destination.parent.resolve().is_relative_to(source.resolve()):
         raise PackageError("output must be outside the input directory")
+    directories, links = set(), {}
+    if layout is not None:
+        data = json.loads(layout.read_text(encoding="utf-8"), object_pairs_hook=unique_json_keys)
+        if not isinstance(data, dict) or set(data) != {"directories", "hardlinks"} or not (
+            isinstance(data["directories"], list) and isinstance(data["hardlinks"], dict)
+        ):
+            raise PackageError("invalid layout manifest")
+        directories = {member_path(path) for path in data["directories"]}
+        links = {member_path(path): member_path(target) for path, target in data["hardlinks"].items()}
+        if any(path == PROJECT or path == target or target in links for path, target in links.items()):
+            raise PackageError("invalid layout hard-link mapping")
     with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
         output = Path(staging) / "output.ent"
         with output.open("xb") as raw, gzip.GzipFile(
             filename="", fileobj=raw, mode="wb", mtime=0
         ) as compressed, tarfile.open(fileobj=compressed, mode="w|") as archive:
-            paths = sorted(islice(source.rglob("*"), MAX_MEMBERS + 1))
-            if len(paths) > MAX_MEMBERS:
-                raise PackageError("input has too many members")
-            inodes = set()
-            total = 0
-            for path in paths:
+            paths = {}
+            for path in islice(source.rglob("*"), MAX_MEMBERS + 1):
                 name = member_path(path.relative_to(source).as_posix())
                 info = path.lstat()
                 if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
                     raise PackageError(f"unsupported input file type: {name}")
+                paths[name] = info
+            names = paths.keys() | directories
+            if len(names) > MAX_MEMBERS:
+                raise PackageError("input has too many members")
+            for name, target in links.items():
+                if (
+                    name not in paths or target not in paths
+                    or not stat.S_ISREG(paths[name].st_mode)
+                    or not stat.S_ISREG(paths[target].st_mode)
+                ):
+                    raise PackageError(f"layout hard link needs two regular files: {name} -> {target}")
+                if not same_file_bytes(source / name, source / target):
+                    raise PackageError(f"layout hard-link bytes differ: {name} -> {target}")
+            inodes = set()
+            total = 0
+            for name in sorted(names - links.keys()):
+                info = paths.get(name)
+                if name in directories and info is not None and not stat.S_ISDIR(info.st_mode):
+                    raise PackageError(f"layout expects a directory: {name}")
+                if info is None:
+                    entry = tarfile.TarInfo(name)
+                    entry.type = tarfile.DIRTYPE
+                    archive.addfile(normalize_metadata(entry))
+                    continue
                 if stat.S_ISREG(info.st_mode):
                     limit = MAX_PROJECT if name == PROJECT else MAX_FILE
                     inode = (info.st_dev, info.st_ino)
-                    if name == PROJECT or inode not in inodes:
+                    if layout is not None or name == PROJECT or inode not in inodes:
                         total += info.st_size
                     inodes.add(inode)
                     if info.st_size > limit or total > MAX_STREAM:
                         raise PackageError(f"input exceeds size limit: {name}")
-                # Keep project.json regular even if its inode is shared in the source.
-                archive.dereference = name == PROJECT
-                archive.add(path, arcname=name, recursive=False, filter=normalize_metadata)
+                # An explicit layout is the authority for hard links in a Git checkout.
+                archive.dereference = layout is not None or name == PROJECT
+                archive.add(source / name, arcname=name, recursive=False, filter=normalize_metadata)
+            for name, target in sorted(links.items()):
+                entry = tarfile.TarInfo(name)
+                entry.type = tarfile.LNKTYPE
+                entry.linkname = target
+                archive.addfile(normalize_metadata(entry))
         read_archive(output)
         os.link(output, destination)
 
 
 def compare(first, second):
-    left, _ = read_archive(first)
-    right, _ = read_archive(second)
+    left_links, right_links = {}, {}
+    left, _ = read_archive(first, links=left_links)
+    right, _ = read_archive(second, links=right_links)
     removed = sorted(left.keys() - right.keys())
     added = sorted(right.keys() - left.keys())
     changed = sorted(name for name in left.keys() & right.keys() if left[name] != right[name])
@@ -188,8 +246,16 @@ def compare(first, second):
             print(f"{label}: {path}", file=sys.stderr)
     if removed or added or changed:
         raise PackageError("archive paths or contents differ")
+    def groups(links):
+        members = {}
+        for name, target in links.items():
+            members.setdefault(target, {target}).add(name)
+        return {frozenset(group) for group in members.values()}
+
+    if groups(left_links) != groups(right_links):
+        raise PackageError("archive hard-link groups differ")
     files = sum(value is not None for value in left.values())
-    print(f"identical: {files} file SHA-256 hashes and {len(left) - files} directory paths")
+    print(f"identical: {files} file SHA-256 hashes and {len(left) - files} directory paths and {len(left_links)} hard links")
 
 
 def unique_json_keys(pairs):
@@ -268,18 +334,23 @@ def main():
         ("pack", ("directory", "archive")),
         ("compare", ("original", "repacked")),
         ("validate", ("archive",)),
+        ("layout", ("archive",)),
     ):
         subparser = commands.add_parser(name)
         for argument in arguments:
             subparser.add_argument(argument, type=Path)
+        if name == "pack":
+            subparser.add_argument("--layout", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "unpack":
             unpack(args.archive, args.directory)
         elif args.command == "pack":
-            pack(args.directory, args.archive)
+            pack(args.directory, args.archive, args.layout)
         elif args.command == "compare":
             compare(args.original, args.repacked)
+        elif args.command == "layout":
+            print(json.dumps(extract_layout(args.archive), indent=2, sort_keys=True))
         else:
             validate(args.archive)
     except (OSError, EOFError, ValueError, RecursionError, tarfile.TarError) as error:

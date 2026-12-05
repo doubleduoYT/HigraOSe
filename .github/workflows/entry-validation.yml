@@ -11,10 +11,13 @@ permissions:
 
 jobs:
   verify:
+    name: Original archive regression
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
       - name: Run tool tests
         run: python3 -m unittest discover -s tests -v
       - name: Download and verify the lightweight Korean baseline
@@ -27,17 +30,48 @@ jobs:
             ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df original.ent |
             sha256sum --check --strict
       - name: Verify archive round trip and project integrity
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
           work="$(mktemp -d "$RUNNER_TEMP/entry.XXXXXX")"
           original="$RUNNER_TEMP/original.ent"
+          repacked="$work/repacked.ent"
           python3 tools/ent_package.py validate "$original"
           python3 tools/ent_package.py unpack "$original" "$work/entry"
-          python3 tools/ent_package.py pack "$work/entry" "$work/repacked.ent"
-          python3 tools/ent_package.py compare "$original" "$work/repacked.ent"
-          python3 tools/ent_package.py validate "$work/repacked.ent"
-          if test -f tools/ent_inspect.py; then
-            python3 tools/ent_inspect.py "$original" --strict -o "$work/original.md"
-            python3 tools/ent_inspect.py "$work/repacked.ent" --strict -o "$work/repacked.md"
-          else
-            echo "::notice::Static block-reference analysis starts when PR #4's ent_inspect.py is present."
+          python3 tools/ent_package.py pack "$work/entry" "$repacked"
+          python3 tools/ent_package.py compare "$original" "$repacked"
+          python3 tools/ent_package.py validate "$repacked"
+
+          options=()
+          # Permit the transition only while the base revision lacks PR #4.
+          if git cat-file -e "${BASE_SHA}^{commit}" &&
+             ! git cat-file -e "${BASE_SHA}:tools/ent_inspect.py" 2>/dev/null; then
+            options+=(--allow-missing)
           fi
+          python3 tools/check_ent_analysis.py "$original" "$repacked" "${options[@]}"
+
+  source:
+    name: Edited source package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Build and verify the checked-in Entry source
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          if ! test -f src/entry/temp/project.json; then
+            if git cat-file -e "${BASE_SHA}:src/entry/temp/project.json" 2>/dev/null ||
+               test -e src/entry-layout.json || test -d src/entry/temp; then
+              echo "::error::The checked-in Entry source is missing temp/project.json."
+              exit 1
+            fi
+            echo "::notice::Edited-source validation activates when src/entry/temp/project.json is imported."
+            exit 0
+          fi
+          package="$RUNNER_TEMP/edited.ent"
+          python3 tools/ent_package.py pack src/entry "$package" --layout src/entry-layout.json
+          python3 tools/ent_package.py validate "$package"
+          python3 tools/check_ent_analysis.py "$package"
