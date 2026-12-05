@@ -1,0 +1,43 @@
+name: Entry validation
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run tool tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Download and verify the lightweight Korean baseline
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output original.ent \
+            https://github.com/doubleduoYT/HigraOSe/releases/download/entry-originals/HigraOS-Beta-v0.4.3e.ent
+          printf '%s  %s\n' \
+            ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df original.ent |
+            sha256sum --check --strict
+      - name: Verify archive round trip and project integrity
+        run: |
+          work="$(mktemp -d "$RUNNER_TEMP/entry.XXXXXX")"
+          original="$RUNNER_TEMP/original.ent"
+          python3 tools/ent_package.py validate "$original"
+          python3 tools/ent_package.py unpack "$original" "$work/entry"
+          python3 tools/ent_package.py pack "$work/entry" "$work/repacked.ent"
+          python3 tools/ent_package.py compare "$original" "$work/repacked.ent"
+          python3 tools/ent_package.py validate "$work/repacked.ent"
+          if test -f tools/ent_inspect.py; then
+            python3 tools/ent_inspect.py "$original" --strict -o "$work/original.md"
+            python3 tools/ent_inspect.py "$work/repacked.ent" --strict -o "$work/repacked.md"
+          else
+            echo "::notice::Static block-reference analysis starts when PR #4's ent_inspect.py is present."
+          fi
