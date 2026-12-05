@@ -43,10 +43,12 @@ for (const url of new Set(template.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/[^'
   vendor.set(url, { body, contentType: url.endsWith(".css") ? "text/css" : "application/javascript" });
 }
 
+// kind: "normative" (required product behaviour), "invariant" (must never break, e.g.
+// aligned columns or no growth) or "info" (an observation, never counted as a pass).
 const results = [];
-function record(name, ok, detail) {
-  results.push({ name, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${detail}`);
+function record(name, ok, detail, kind = "normative") {
+  results.push({ name, ok: kind === "info" ? null : ok, detail, kind });
+  console.log(`${kind === "info" ? "INFO" : ok ? "PASS" : "FAIL"} [${kind}] ${name}: ${detail}`);
 }
 
 const server = await serveProject({ project, assets, assetDirs: [], name: "synthetic-edge",
@@ -96,10 +98,22 @@ try {
   async function waitScene(name, timeout = 10000) {
     await page.waitForFunction((id) => Entry.scene.selectedScene.id === id, sceneId(name), { timeout });
   }
+  // Required wait: a timeout throws and fails the enclosing case.
   async function waitValue(name, expected, timeout = 8000) {
-    return page.waitForFunction(({ id, expected }) =>
+    await page.waitForFunction(({ id, expected }) =>
       String(Entry.variableContainer.getVariable(id).getValue()) === String(expected),
-      { id: variable(name), expected }, { timeout }).then(() => true, () => false);
+      { id: variable(name), expected }, { timeout }).catch(() => {
+        throw new Error(`timeout waiting for ${name} = ${JSON.stringify(expected)}`);
+      });
+  }
+  // Bounded observation: true only if the value stays as given for the whole window.
+  async function holds(name, expected, ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (String(await read(name)) !== String(expected)) return false;
+      await page.waitForTimeout(50);
+    }
+    return true;
   }
   // Fire several native events in the same JavaScript task (same Entry tick).
   async function burst(events) {
@@ -112,7 +126,9 @@ try {
   }
   const object = (sceneName, name) =>
     project.objects.find((o) => o.name === name && o.scene === sceneId(sceneName)).id;
-  const click = (sceneName, name) => [name.startsWith("backButton") ? "when_object_click_canceled"
+  // Original HigraOS buttons react on release (click_canceled); the new app buttons on press.
+  const RELEASE = /^(backButton|startStop$|nextButton$|prevButton$)/;
+  const click = (sceneName, name) => [RELEASE.test(name) ? "when_object_click_canceled"
     : "when_object_click", object(sceneName, name)];
   const settle = (ms = 400) => page.waitForTimeout(ms);
   const aligned = (values) => values.every((v) => v === values[0]);
@@ -125,7 +141,7 @@ try {
   const play = message("음악 재생");
   const pause = message("음악 일시정지");
 
-  const only = process.env.EDGE_ONLY ?? "PMVB";
+  const only = process.env.EDGE_ONLY ?? "PMVBA";
   // ---------- Phone ----------
   async function phoneCase(name, body) {
     if (!only.includes("P")) return;
@@ -184,8 +200,8 @@ try {
     await settle();
     const music = await read("음악 상태");
     // Informational: the patch resumes because its flag is still set; whether that is desired is a design call.
-    record("P3 Ownership: user pauses again during a call (informational)", true,
-      `music after call=${music} (patch resumes whenever its own flag is set and music is paused)`);
+    record("P3 Ownership: user pauses again during a call", true,
+      `music after call=${music} (patch resumes whenever its own flag is set and music is paused)`, "info");
   });
 
   await phoneCase("P4 End click and timeout in the same tick record one row", async () => {
@@ -200,7 +216,7 @@ try {
     const outcome = (await rows("전화 기록 결과")).at(-1);
     record("P4 End click and timeout in the same tick record one row",
       lens[0] === Math.min(before + 1, 20) && aligned(lens),
-      `rows ${before}->${lens.join("/")} outcome=${outcome}`);
+      `rows ${before}->${lens.join("/")} outcome=${outcome}`, "invariant");
   });
 
   await phoneCase("P5 End and Back in the same tick", async () => {
@@ -251,7 +267,7 @@ try {
     const lens = await lengths(phoneColumns);
     record("P6 Repeated incoming signal while busy starts one call",
       state === "incoming" && lens[0] === Math.min(before + 1, 20) && aligned(lens),
-      `state during=${state} rows ${before}->${lens.join("/")}`);
+      `state during=${state} rows ${before}->${lens.join("/")}`, "invariant");
   });
 
   for (const gap of [17, 50, 120]) {
@@ -273,6 +289,35 @@ try {
     });
   }
 
+  await phoneCase("P7 Repeated Back with 종료 in the same frame", async () => {
+    const before = (await lengths(phoneColumns))[0];
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("전화 상태", "incoming");
+    await burst([click("call", "전화 받기 버튼")]);
+    await waitValue("전화 상태", "connected");
+    await burst([click("call", "전화 종료 버튼"), click("call", "backButton1"), click("call", "backButton1")]);
+    await waitScene("home");
+    await settle(800);
+    const lens = await lengths(phoneColumns);
+    const state = await read("전화 상태");
+    record("P7 Repeated Back with 종료 in the same frame",
+      state === "idle" && lens[0] === Math.min(before + 1, 20) && aligned(lens),
+      `state=${state} rows ${before}->${lens.join("/")}`);
+  });
+
+  await phoneCase("P8 Forced stale finishing: Back blocks, scene start recovers", async () => {
+    await settle(600);
+    await write("전화 상태", "finishing");
+    await burst([click("call", "backButton1")]);
+    await page.waitForTimeout(1500);
+    const stayed = (await currentScene()) === sceneId("call");
+    await scene("home");
+    await scene("call");
+    await waitValue("전화 상태", "idle");
+    record("P8 Forced stale finishing: Back blocks, scene start recovers", true,
+      `Back navigated=${!stayed} (230 waits on finishing); state after call re-entry=idle. A stale finishing cannot arise inside the scene without killing the finish thread.`, "info");
+  });
+
   // ---------- Messages ----------
   async function messageCase(name, body) {
     if (!only.includes("M")) return;
@@ -289,7 +334,9 @@ try {
   async function waitNext(target, timeout = 30000) {
     return page.waitForFunction(({ id, target }) =>
       Number(Entry.variableContainer.getVariable(id).getValue()) >= target,
-      { id: variable("문자 다음 ID"), target }, { timeout }).then(() => true, () => false);
+      { id: variable("문자 다음 ID"), target }, { timeout }).catch(() => {
+        throw new Error(`timeout waiting for 문자 다음 ID >= ${target}`);
+      });
   }
   // The receiver runs in the frame after a signal; the display loop drains one arrival per 0.2 s.
   await messageCase("M1 Five arrivals in separate frames are all stored, aligned", async () => {
@@ -303,18 +350,18 @@ try {
     const nextAfter = Number(await read("문자 다음 ID"));
     record("M1 Five arrivals in separate frames are all stored, aligned",
       lens[0] === before + 5 && aligned(lens) && nextAfter === next + 5 && await idsOk(),
-      `rows ${before}->${lens.join("/")} nextId ${next}->${nextAfter}`);
+      `rows ${before}->${lens.join("/")} nextId ${next}->${nextAfter}`, "invariant");
   });
 
   await messageCase("M1b Same-frame duplicate arrival signals (informational)", async () => {
     const next = Number(await read("문자 다음 ID"));
     await burst(Array.from({ length: 5 }, () => ["signal", arrival]));
-    await waitNext(next + 1, 3000);
+    await waitNext(next + 1, 3000).catch(() => {});
     await page.waitForTimeout(2000);
     await waitValue("문자 도착 대기", 0);
     const processed = Number(await read("문자 다음 ID")) - next;
-    record("M1b Same-frame duplicate arrival signals (informational)", true,
-      `${processed}/5 stored from five same-frame signals`);
+    record("M1b Same-frame duplicate arrival signals", true,
+      `${processed}/5 stored from five same-frame signals`, "info");
   });
 
   await messageCase("M2 Arrivals beyond the 100 pending bound while the lock is held", async () => {
@@ -335,7 +382,7 @@ try {
     const processed = Number(await read("문자 다음 ID")) - next;
     record("M2 Arrivals beyond the 100 pending bound while the lock is held",
       pendingPeak === 100 && processed === 100 && aligned(lens) && lens[0] <= 100 && await idsOk(),
-      `pending peak=${pendingPeak} stored=${processed}/105 (overflow dropped silently) rows=${lens.join("/")}`);
+      `pending peak=${pendingPeak} stored=${processed}/105 (overflow dropped silently) rows=${lens.join("/")}`, "invariant");
   });
 
   await messageCase("M3 Arrivals while the compose modal is open", async () => {
@@ -368,34 +415,77 @@ try {
     await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
     // Model a scan (open/prev/next/delete) that is still running when the user submits.
     await write("문자 갱신 중", "1");
-    await page.evaluate(() => { Entry.stage.inputField.value("submitted during scan"); Entry.dispatchEvent("canvasInputComplete"); });
+    let waitingHeld, idHeld;
+    try {
+      await page.evaluate(() => { Entry.stage.inputField.value("submitted during scan"); Entry.dispatchEvent("canvasInputComplete"); });
+      // While the lock is held the compose thread must keep its ownership and not write.
+      waitingHeld = await holds("문자 입력 열림", "1", 800);
+      idHeld = Number(await read("문자 다음 ID")) === next;
+    } finally {
+      await write("문자 갱신 중", "");
+    }
     await waitValue("문자 입력 열림", "");
-    await write("문자 갱신 중", "");
-    await page.waitForTimeout(600);
-    const stored = (await rows("문자 본문")).includes("submitted during scan");
-    const status = await read("문자 안내");
+    await waitValue("문자 갱신 중", "");
+    const bodies = await rows("문자 본문");
+    const stored = bodies.filter((b) => b === "submitted during scan").length;
+    const nextAfter = Number(await read("문자 다음 ID"));
     record("M3b Submit while another mutation holds the lock",
-      stored || String(status) !== "",
-      `stored=${stored} feedback=${JSON.stringify(String(status))} nextId ${next}->${await read("문자 다음 ID")}`);
+      waitingHeld && idHeld && stored === 1 && nextAfter === next + 1,
+      `held while locked=${waitingHeld} idUnchangedWhileLocked=${idHeld} stored=${stored} nextId ${next}->${nextAfter}`);
   });
 
   await messageCase("M3d Tap 이전 while composing, then submit", async () => {
     await burst([click("mesg", "문자 상대 1")]);
     await waitValue("문자 갱신 중", "");
+    const next = Number(await read("문자 다음 ID"));
     await burst([click("mesg", "문자 작성 버튼")]);
     await waitValue("문자 입력 열림", "1");
     await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
     await burst([click("mesg", "문자 이전 버튼")]);
-    await page.waitForTimeout(300);
-    const locked = await read("문자 갱신 중");
-    await page.evaluate(() => { Entry.stage.inputField.value("submitted after prev"); Entry.dispatchEvent("canvasInputComplete"); });
-    await waitValue("문자 입력 열림", "");
+    await waitValue("문자 갱신 중", "1", 2000);
+    // Submit in the same task as the lock check so the scan is provably still running.
+    const locked = await page.evaluate((id) => {
+      const held = String(Entry.variableContainer.getVariable(id).getValue()) === "1";
+      Entry.stage.inputField.value("submitted after prev"); Entry.dispatchEvent("canvasInputComplete");
+      return held;
+    }, variable("문자 갱신 중"));
+    await waitValue("문자 입력 열림", "", 20000);
     await waitValue("문자 갱신 중", "", 20000);
-    await page.waitForTimeout(400);
-    const stored = (await rows("문자 본문")).includes("submitted after prev");
-    const status = await read("문자 안내");
-    record("M3d Tap 이전 while composing, then submit", stored || String(status) !== "",
-      `lockDuringSubmit=${JSON.stringify(String(locked))} stored=${stored} feedback=${JSON.stringify(String(status))}`);
+    const stored = (await rows("문자 본문")).filter((b) => b === "submitted after prev").length;
+    const nextAfter = Number(await read("문자 다음 ID"));
+    record("M3d Tap 이전 while composing, then submit",
+      locked && stored === 1 && nextAfter === next + 1,
+      `lockHeldAtSubmit=${locked} stored=${stored} nextId ${next}->${nextAfter}`);
+  });
+
+  await messageCase("M6 Compose waiting on a stuck lock is discarded by scene exit, then recovers", async () => {
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    const next = Number(await read("문자 다음 ID"));
+    await burst([click("mesg", "문자 작성 버튼")]);
+    await waitValue("문자 입력 열림", "1");
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    await write("문자 갱신 중", "1");
+    await page.evaluate(() => { Entry.stage.inputField.value("never released"); Entry.dispatchEvent("canvasInputComplete"); });
+    const waiting = await holds("문자 입력 열림", "1", 1000);
+    await burst([click("mesg", "backButton2")]);
+    await waitScene("home");
+    await scene("mesg");
+    await waitValue("문자 갱신 중", "");
+    await waitValue("문자 입력 열림", "");
+    const discarded = !(await rows("문자 본문")).includes("never released") && Number(await read("문자 다음 ID")) === next;
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    await burst([click("mesg", "문자 작성 버튼")]);
+    await waitValue("문자 입력 열림", "1");
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    await page.evaluate(() => { Entry.stage.inputField.value("after recovery"); Entry.dispatchEvent("canvasInputComplete"); });
+    await waitValue("문자 입력 열림", "");
+    await waitValue("문자 갱신 중", "");
+    const recovered = (await rows("문자 본문")).filter((b) => b === "after recovery").length === 1;
+    record("M6 Compose waiting on a stuck lock is discarded by scene exit, then recovers",
+      waiting && discarded && recovered,
+      `waitedWhileStuck=${waiting} discardedOnExit=${discarded} composeAfterReentry=${recovered}`);
   });
 
   await messageCase("M3c How long a scan holds the lock", async () => {
@@ -407,8 +497,8 @@ try {
     await page.waitForFunction((id) => String(Entry.variableContainer.getVariable(id).getValue()) === "1",
       variable("문자 갱신 중"), { timeout: 2000, polling: 5 }).catch(() => {});
     await waitValue("문자 갱신 중", "", 20000);
-    record("M3c How long a scan holds the lock (informational)", true,
-      `${Date.now() - t0} ms for one 이전 scan over ${size} rows`);
+    record("M3c How long a scan holds the lock", true,
+      `${Date.now() - t0} ms for one 이전 scan over ${size} rows`, "info");
   });
 
   await messageCase("M4 Pending arrivals survive leaving and re-entering mesg", async () => {
@@ -446,7 +536,7 @@ try {
     const owner = row > 0 ? (await rows("문자 상대"))[row - 1] : "";
     record("M5 Delete during an arrival burst keeps columns aligned",
       aligned(lens) && await idsOk() && (row === 0 || owner === peer),
-      `rows=${lens.join("/")} shownRow=${row} rowOwnedBySelected=${row === 0 || owner === peer}`);
+      `rows=${lens.join("/")} shownRow=${row} rowOwnedBySelected=${row === 0 || owner === peer}`, "invariant");
     await burst([click("mesg", "문자 닫기 버튼")]);
   });
 
@@ -488,14 +578,14 @@ try {
     const afterDot = await read("셸 현재 경로");
     await command("cd note/..");
     const afterParent = await read("셸 현재 경로");
-    record("V1 A file is never entered as a directory", [afterFile, afterSlash, afterDot].every((p) => p === "/tmp/edge"),
+    record("V1 A file is never entered as a directory", [afterFile, afterSlash, afterDot, afterParent].every((p) => p === "/tmp/edge"),
       `cd note=${afterFile}; note/=${afterSlash}; note/.=${afterDot}; note/..=${afterParent}`);
     await command("cd /tmp/edge");
     await command("touch note/child");
     await command("mkdir note/sub");
     const after = await fs();
     record("V2 No child is created under a file", after.aligned && after.p.length === base.p.length &&
-      !after.p.some((p) => p.startsWith("/tmp/edge/note/")), `entries ${base.p.length}->${after.p.length} aligned=${after.aligned}`);
+      !after.p.some((p) => p.startsWith("/tmp/edge/note/")), `entries ${base.p.length}->${after.p.length} aligned=${after.aligned}`, "invariant");
   }
   {
     const base = await fs();
@@ -505,14 +595,14 @@ try {
     const after = await fs();
     const count = after.p.filter((p) => p === "/tmp/edge/edge2").length;
     record("V3 Repeated mkdir does not duplicate entries", count === 1 && after.aligned,
-      `entries ${base.p.length}->${after.p.length}; edge2 rows=${count}`);
+      `entries ${base.p.length}->${after.p.length}; edge2 rows=${count}`, "invariant");
   }
   {
     await command("touch a b");
     const spaced = await fs();
     const names = spaced.p.filter((p) => p.startsWith("/tmp/edge/a"));
-    record("V4 Name with a space (informational)", spaced.aligned,
-      `created ${JSON.stringify(names.map((p) => p.slice("/tmp/edge/".length)))} aligned=${spaced.aligned}`);
+    record("V4 Name with a space", spaced.aligned,
+      `created ${JSON.stringify(names.map((p) => p.slice("/tmp/edge/".length)))} aligned=${spaced.aligned}`, "info");
   }
   {
     const base = await fs();
@@ -521,7 +611,7 @@ try {
     const after = await fs();
     const cwd = await read("셸 현재 경로");
     record("V5 Invalid operands leave the tree unchanged", after.aligned &&
-      JSON.stringify(after.p) === JSON.stringify(base.p), `entries ${base.p.length}->${after.p.length} cwd=${cwd}`);
+      JSON.stringify(after.p) === JSON.stringify(base.p), `entries ${base.p.length}->${after.p.length} cwd=${cwd}`, "invariant");
   }
   {
     await command("cd /tmp/edge");
@@ -556,18 +646,49 @@ try {
     }
     const comm = await lengths([...phoneColumns, ...messageColumns]);
     record("B1 Completed boots do not grow any list", counts.every((c) => c === counts[0]),
-      `total list rows per completed boot=${counts.join(",")} reached=${destinations.join(",")}`);
+      `total list rows per completed boot=${counts.join(",")} reached=${destinations.join(",")}`, "invariant");
     record("B2 Fresh boot resets communication histories",
       comm.slice(0, 4).every((n) => n === 0) && comm.slice(4).every((n) => n === 1),
       `phone=${comm.slice(0, 4).join("/")} messages=${comm.slice(4).join("/")}`);
   }
 
+  // ---------- Music app and scene sweep (regression) ----------
+  if (only.includes("A")) {
+    try {
+      await scene("music");
+      await settle(800);
+      await burst([["signal", play]]);
+      await waitValue("음악 상태", "playing");
+      await burst([click("music", "startStop")]);
+      await waitValue("음악 상태", "paused");
+      await burst([click("music", "startStop")]);
+      await waitValue("음악 상태", "playing");
+      await burst([click("music", "nextButton")]);
+      await settle(600);
+      const afterNext = await read("음악 상태");
+      await burst([click("music", "prevButton")]);
+      await settle(600);
+      record("A1 Music app play/pause toggle and next/prev", afterNext === "playing" && (await read("음악 상태")) === "playing",
+        `toggle paused->playing ok; state after next=${afterNext}, after prev=${await read("음악 상태")}`);
+    } catch (error) { record("A1 Music app play/pause toggle and next/prev", false, `exception ${String(error).slice(0, 160)}`); }
+    const sweep = [];
+    for (const { name } of project.scenes) {
+      const before = runtimeErrors.length;
+      await scene(name);
+      await settle(1200);
+      sweep.push(`${name}:${runtimeErrors.length - before}`);
+    }
+    record("S1 Every scene starts without Entry runtime errors",
+      sweep.every((item) => item.endsWith(":0")), sweep.join(" "), "invariant");
+  }
+
   record("R1 No Entry runtime errors", runtimeErrors.length === 0,
-    `${runtimeErrors.length} event(s)${runtimeErrors.length ? ": " + runtimeErrors.slice(0, 3).join(" | ") : ""}`);
+    `${runtimeErrors.length} event(s)${runtimeErrors.length ? ": " + runtimeErrors.slice(0, 3).join(" | ") : ""}`, "invariant");
 } finally {
   await browser.close();
   await server.close();
 }
-const failed = results.filter((r) => !r.ok);
-console.log(`${results.length - failed.length}/${results.length} passed`);
+const failed = results.filter((r) => r.ok === false);
+const count = (kind, ok) => results.filter((r) => r.kind === kind && (ok === undefined || r.ok === ok)).length;
+console.log(`normative ${count("normative", true)}/${count("normative")}, invariant ${count("invariant", true)}/${count("invariant")}, info ${count("info")}; ${failed.length} failed`);
 if (failed.length) process.exitCode = 1;
