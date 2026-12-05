@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 TEMPLATES = {
     "when_object_click": "99tp", "when_scene_start": "c04zriif",
     "when_message_cast": "7xm87wi4", "message_cast": "bsv23zms",
+    "message_cast_wait": "1ok4wdx3",
     "text": "9a8g3yw7", "number": "8ssvn622", "set_variable": "s3kmg7i4",
     "get_variable": "52ok6xxb", "change_variable": "4qmufjiz",
     "boolean_basic_operator": "gprxquuv", "boolean_and_or": "qpc1l436",
@@ -18,7 +19,9 @@ TEMPLATES = {
     "add_value_to_list": "hff91thq", "remove_value_from_list": "cbj55gsj",
     "change_value_list_index": "oeg1w8v7", "get_project_timer_value": "2y4vzmi2",
     "calc_basic": "rdwkld0p", "ask_and_wait": "c8nn", "get_canvas_input_value": None,
-    "replace_string": "o2okvnqm",
+    "replace_string": "o2okvnqm", "calc_operation": "1wmrihnc",
+    "when_run_button_click": "g6ibe2wf", "get_sounds": "kv21j7kc",
+    "sound_something_with_block": "wgoari2l", "sound_silent_all": "srifoko4",
 }
 
 
@@ -99,6 +102,16 @@ class Blocks:
     def clock(self):
         return self.block("get_project_timer_value", None, None)
 
+    def seconds(self, value):
+        return self.join(self.block("calc_operation", None, value, None, "floor"), "초")
+
+    def clear_list(self, name):
+        return self.block("repeat_basic", self.size(name), None, bodies=([self.delete(name, 1)],))
+
+    def boot(self, *blocks):
+        self.ctx.add_thread(self.ctx.object("boot", "bg"),
+                            [self.block("when_run_button_click", None), *blocks])
+
     def size(self, name):
         return self.block("length_of_list", None, self.var(name), None)
 
@@ -136,7 +149,8 @@ def label(ctx, scene, name, value, x, y, *, button=False, multiline=False, overl
     return ctx.clone_object("lock", "time", scene, name, before=overlay,
                             x=x, y=y, text=value, scaleX=1, scaleY=1,
                             lineBreak=multiline, width=width or (265 if multiline else 153),
-                            bgColor="#203454" if button else "transparent")
+                            colour="#ffffff" if button else "#203454",
+                            bgColor="#203454" if button else "#f1f5fa" if multiline else "transparent")
 
 
 def catalog():

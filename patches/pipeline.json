@@ -75,5 +75,10 @@
         "communications"
       ]
     }
-  ]
+  ],
+  "ringtone": {
+    "file": "temp/b9/74/sound/b974b67cmlwc92ct0006a2c943544mdp.mp3",
+    "sha256": "7695cad4001079bd2af64c269ff3700c4d977bb9b2e6549b3881a4adf5842149",
+    "bytes": 47065
+  }
 }

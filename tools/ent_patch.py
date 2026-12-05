@@ -452,6 +452,15 @@ def cmd_pipeline(args) -> int:
         raise PatchError(f"필수/미등록 패치 불일치: missing={sorted(listed - present)}, extra={sorted(present - listed)}")
     if out.exists() or out.is_symlink():
         raise PatchError("출력 디렉터리가 이미 있음")
+    assets = {}
+    if specification := pipe.get("ringtone"):
+        if args.ringtone is None:
+            raise PatchError("승인된 HG OS 2 벨소리 파일이 필요함 (--ringtone)")
+        with Path(args.ringtone).open("rb") as soundtrack:
+            data = soundtrack.read(specification["bytes"] + 1)
+        if len(data) != specification["bytes"] or hashlib.sha256(data).hexdigest() != specification["sha256"]:
+            raise PatchError("HG OS 2 벨소리 SHA-256 또는 크기가 다름")
+        assets[specification["file"]] = data
     base_raw = P.read_project_bytes(src)
     manifest = {"input": {"sha256": digest, "matches_baseline": digest == pipe["baseline"]["sha256"]},
                 "stages": []}
@@ -464,12 +473,13 @@ def cmd_pipeline(args) -> int:
             sm, _ = stage_mods(mods, st["patches"])
             cum = output / f"{number:02d}-{st['name']}.ent"
             new_raw, log = _apply_bytes(cur_raw, sm)
-            P.write_archive(cur_src, cum, new_raw)
+            stage_assets = assets if st["name"] == "phone" else None
+            P.write_archive(cur_src, cum, new_raw, assets=stage_assets)
             alone = output / f"only-{st['name']}.ent"
             prerequisite_ids = [patch for name in st.get("requires", []) for patch in names[name]["patches"]]
             independent, _ = stage_mods(mods, prerequisite_ids + st["patches"])
             alone_raw, _ = _apply_bytes(base_raw, independent)
-            P.write_archive(src, alone, alone_raw)
+            P.write_archive(src, alone, alone_raw, assets=stage_assets)
             manifest["stages"].append({
                 "stage": st["name"], "patches": st["patches"], "requires": st.get("requires", []),
                 "input_sha256": P.sha256_file(cur_src), "output": cum.name, "output_sha256": P.sha256_file(cum),
@@ -540,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("pipeline", help="patches/pipeline.json 순서로 단계별 후보 생성")
     pp.add_argument("src")
     pp.add_argument("outdir")
+    pp.add_argument("--ringtone", type=Path)
     args = ap.parse_args(argv)
     try:
         return {"list": cmd_list, "apply": cmd_apply, "pipeline": cmd_pipeline}[args.cmd](args)

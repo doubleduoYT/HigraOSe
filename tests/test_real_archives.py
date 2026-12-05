@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import ent_dump  # noqa: E402
 import ent_inspect  # noqa: E402
+import tarfile
 import ent_sanitize
 import ent_patch  # noqa: E402
 import ent_privacy  # noqa: E402
@@ -170,7 +171,10 @@ class RealArchiveTest(unittest.TestCase):
             clean, out = Path(tmp) / "clean.ent", Path(tmp) / "pipe"
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
                 ent_sanitize.sanitize(self.baseline, POLICY, clean)
-                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out)]), 0)
+                ringtone = Path(tmp) / "ringtone.mp3"
+                with tarfile.open(self.dir / "HG-OS-2-Beta-v2.0.6.ent") as legacy:
+                    ringtone.write_bytes(legacy.extractfile("temp/b9/74/sound/b974b67cmlwc92ct0006a2c943544mdp.mp3").read())
+                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out), "--ringtone", str(ringtone)]), 0)
             manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["stages"][0]["stage"], "privacy")
             before = ent_inspect.load_project(clean)

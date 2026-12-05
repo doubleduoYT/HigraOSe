@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
-const [upstream, playwright, chromiumPath, root] = process.argv.slice(2);
+const [upstream, playwright, chromiumPath, root, previews] = process.argv.slice(2);
 if (!root) throw new Error("usage: node entryjs-smoke.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
 const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
 const { serveProject } = await local(upstream, "packages/player/index.ts");
@@ -61,9 +61,10 @@ try {
   }
   async function trigger(sceneName, name) {
     const id = project.scenes.find((scene) => scene.name === sceneName).id;
-    await page.evaluate((object) => {
-      Entry.engine.fireEventOnEntity("when_object_click", Entry.container.getObject(object).entity);
-    }, project.objects.find((object) => object.name === name && object.scene === id).id);
+    await page.evaluate(([object, event]) => {
+      Entry.engine.fireEventOnEntity(event, Entry.container.getObject(object).entity);
+    }, [project.objects.find((object) => object.name === name && object.scene === id).id,
+        name.startsWith("backButton") ? "when_object_click_canceled" : "when_object_click"]);
   }
   async function expect(name, expected) {
     await page.waitForFunction(({ id, expected }) =>
@@ -71,33 +72,88 @@ try {
       { id: variable(name), expected }, { timeout: 6_000 });
   }
 
+  const phoneColumns = ["전화 기록 상대", "전화 기록 방향", "전화 기록 결과", "전화 기록 시간"];
+  const messageColumns = ["문자 ID", "문자 상대", "문자 보낸 쪽", "문자 본문", "문자 시각", "문자 읽음"];
+  const lengths = (columns) => page.evaluate((ids) =>
+    ids.map((id) => Entry.variableContainer.getList(id).getArray().length), columns.map(variable));
+  const last = (column) => page.evaluate((id) =>
+    Entry.variableContainer.getList(id).getArray().at(-1)?.data, variable(column));
+  async function seed(columns, count, rows) {
+    await page.evaluate(({ ids, count, rows }) => {
+      ids.forEach((id, index) => {
+        const values = Entry.variableContainer.getList(id).getArray();
+        values.splice(0, values.length, ...Array.from({ length: count }, () => ({ data: rows[index] })));
+      });
+    }, { ids: columns.map(variable), count, rows });
+  }
+  async function submit(value) {
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    await page.evaluate((input) => {
+      if (!input) { Entry.container.setInputValue(input); return; }
+      Entry.stage.inputField.value(input);
+      Entry.dispatchEvent("canvasInputComplete");
+    }, value);
+    await expect("문자 입력 열림", "");
+  }
+
+  const ring = project.objects.find((o) => o.name === "전화 제목").sprite.sounds[0];
+  await page.evaluate((id) => {
+    const play = Entry.Utils.playSound;
+    window.higraRingCalls = 0;
+    Entry.Utils.playSound = function (...args) {
+      if (args[0] === id) window.higraRingCalls++;
+      return play.apply(this, args);
+    };
+  }, ring.id);
   await scene("call");
   await expect("전화 상태", "idle");
   await trigger("call", "전화 수신 버튼");
   await expect("전화 상태", "incoming");
+  await page.waitForFunction(() => window.higraRingCalls > 0, null, { timeout: 6000 });
   await trigger("call", "전화 받기 버튼");
   await expect("전화 상태", "connected");
-  await trigger("call", "전화 종료 버튼");
+  if (previews) {
+    await page.waitForTimeout(350);
+    await page.locator("#workspace canvas").first().screenshot({ path: path.join(previews, "phone.png") });
+  }
+  await Promise.all([trigger("call", "전화 종료 버튼"), trigger("call", "전화 종료 버튼")]);
   await expect("전화 상태", "idle");
+  assert.deepEqual(await lengths(phoneColumns), [1, 1, 1, 1]);
   await trigger("call", "전화 상대 1");
   await expect("전화 키패드", "001");
   await trigger("call", "전화 발신 버튼");
   await expect("전화 상태", "outgoing");
   await expect("전화 상태", "connected");
-  console.log("EntryJS call: incoming, answer, end and synthetic outgoing acceptance passed");
+  await trigger("call", "전화 종료 버튼");
+  await expect("전화 상태", "idle");
+  await seed(phoneColumns, 20, ["sim-info", "incoming", "통화 종료", 1]);
+  await trigger("call", "전화 수신 버튼");
+  await expect("전화 상태", "incoming");
+  // Backdate the start time so the real timer branch runs without a 30 s sleep.
+  await page.evaluate((id) => Entry.variableContainer.getVariable(id).setValue(-100), variable("전화 시작 시각"));
+  await expect("전화 상태", "idle");
+  assert.equal(await last("전화 기록 결과"), "부재중");
+  assert.deepEqual(await lengths(phoneColumns), [20, 20, 20, 20]);
+  await trigger("call", "전화 수신 버튼");
+  await expect("전화 상태", "incoming");
+  await trigger("call", "backButton1");
+  await page.waitForFunction((id) => Entry.scene.selectedScene.id === id,
+    project.scenes.find((s) => s.name === "home").id, { timeout: 6000 });
+  await expect("전화 상태", "idle");
+  console.log("EntryJS call: double-end, missed timeout, cap and native Back passed");
 
   await scene("mesg");
   await trigger("mesg", "문자 상대 1");
   await expect("문자 선택 상대", "sim-info");
   await trigger("mesg", "문자 작성 버튼");
   await expect("문자 입력 열림", "1");
-  await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
-  await page.evaluate(() => {
-    Entry.stage.inputField.value("synthetic smoke message");
-    Entry.dispatchEvent("canvasInputComplete");
-  });
+  await submit("synthetic smoke message");
   await expect("문자 다음 ID", 3);
   await expect("문자 표시 행", 2);
+  if (previews) {
+    await page.waitForTimeout(350);
+    await page.locator("#workspace canvas").first().screenshot({ path: path.join(previews, "messages.png") });
+  }
   await trigger("mesg", "문자 이전 버튼");
   await expect("문자 표시 행", 1);
   await trigger("mesg", "문자 다음 버튼");
@@ -110,6 +166,42 @@ try {
   await expect("문자 상대 1 미확인", 1);
   await trigger("mesg", "문자 상대 1");
   await expect("문자 상대 1 미확인", 0);
+  await trigger("mesg", "문자 작성 버튼");
+  await expect("문자 입력 열림", "1");
+  await submit("");
+  await expect("문자 다음 ID", 4);
+  await trigger("mesg", "문자 작성 버튼");
+  await expect("문자 입력 열림", "1");
+  await submit("/취소");
+  await expect("문자 다음 ID", 4);
+  await trigger("mesg", "문자 작성 버튼");
+  await expect("문자 입력 열림", "1");
+  await trigger("mesg", "문자 닫기 버튼");
+  await expect("문자 선택 상대", "");
+  await trigger("mesg", "문자 상대 1");
+  await submit("discarded after close");
+  await expect("문자 다음 ID", 4);
+  await trigger("mesg", "문자 상대 1");
+  await expect("문자 선택 상대", "sim-info");
+  await trigger("mesg", "문자 작성 버튼");
+  await expect("문자 입력 열림", "1");
+  await submit("한".repeat(101));
+  await expect("문자 다음 ID", 4);
+  await seed(messageColumns, 100, [1, "sim-info", "system", "synthetic cap", 0, 1]);
+  await trigger("mesg", "문자 작성 버튼");
+  await expect("문자 입력 열림", "1");
+  await submit("한".repeat(100));
+  await expect("문자 다음 ID", 5);
+  assert.deepEqual(await lengths(messageColumns), [100, 100, 100, 100, 100, 100]);
+  // Use a short dirtied session so the original boot transition can also execute.
+  await seed(messageColumns, 2, [5, "sim-info", "self", "synthetic session", 0, 1]);
+  await seed(phoneColumns, 2, ["sim-info", "incoming", "통화 종료", 1]);
+  await scene("boot");
+  await page.evaluate(() => Entry.engine.fireEvent("when_run_button_click"));
+  await expect("문자 다음 ID", 2);
+  await page.waitForFunction((ids) =>
+    ids.every((id, i) => Entry.variableContainer.getList(id).getArray().length === (i < 4 ? 0 : 1)),
+    [...phoneColumns, ...messageColumns].map(variable));
   assert.equal(pageErrors.length, 0);
   console.log("EntryJS messages: compose, send, page, delete, close, receive and read passed");
 } finally {

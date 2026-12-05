@@ -6,7 +6,8 @@ The single pipeline is `tools/ent_patch.py pipeline` with `patches/pipeline.json
 umask 077
 python3 tools/ent_sanitize.py /private/original.ent privacy/policy.json /private/data-only.ent
 python3 tools/ent_privacy.py verify /private/original.ent /private/data-only.ent --policy privacy/policy.json
-python3 tools/ent_patch.py pipeline /private/data-only.ent /private/new-candidate-dir
+python3 tools/ent_patch.py pipeline /private/data-only.ent /private/new-candidate-dir \
+  --ringtone /private/HG-Incoming-Call.mp3
 for candidate in /private/new-candidate-dir/*.ent; do
   python3 tools/ent_inspect.py "$candidate" --strict --json >/dev/null
   python3 tools/ent_package.py validate "$candidate"
@@ -24,11 +25,11 @@ node integration/entryjs-smoke.mjs /path/to/pinned-tess /path/to/playwright/inde
   /usr/bin/chromium /private/unpacked-candidate
 ```
 
-Official Offline 2.1.37 has no attached Linux binary on GitHub; the upstream package defines Windows/macOS packaging and the official download page did not advertise Linux. Use a supported Windows/macOS host for #18 offline import/re-save, or evaluate a separate Linux source build. #18 still needs layout, hitboxes, modal cancellation during navigation, timeout duration and visuals, audio interaction, and saved-state checks. Incoming calls use a visible prompt pending the ringtone/asset choice. Both apps remain local and the existing music service and transition animation are preserved.
+Official Offline 2.1.37 has no attached Linux binary on GitHub; the upstream package defines Windows/macOS packaging and the official download page did not advertise Linux. Use a supported Windows/macOS host for #18 offline import/re-save, or evaluate a separate Linux source build. #18 still needs layout, hitboxes, modal cancellation during navigation, timeout duration and visuals, audio interaction, and saved-state checks. Incoming calls use HG OS 2 Beta v2.0.6’s existing `HG Incoming Call (1).mp3`. Only the SHA-pinned asset is injected at the phone stage. The build requires that file locally. Both apps remain local and the existing music service and transition animation are preserved.
 
 The new app patches use the #31/#32 state schemas and one #28 catalog. Contact fields become parallel local ID, number, and label lists. The native contract uses history caps of 20 calls and 100 messages, with a 100-unit message length limit from the Claude design. Phone status and recent outcome are rendered; messenger shows the selected conversation and one navigable message bubble at a time. Older experimental Python hooks remain on their branches.
 
-## Verified private build
+## Previous validated build (before the first user test)
 
 | Stage | Cumulative SHA-256 | Independent SHA-256 |
 | --- | --- | --- |
@@ -39,3 +40,5 @@ The new app patches use the #31/#32 state schemas and one #28 catalog. Contact f
 | messages | `fa472051c6025ee0a8ee1a21196bda82aa7e48391a963f3a7ed42a0a381236cb` | `87c0d71d586f8d0e31c48cfee14801b6b993189e4fd35e53b6dabbb039595f3d` |
 
 Strict block/reference checks and package resource validation passed on all 10 archives. The full candidate produced the same bytes when built through the pipeline or by applying the complete ordered patch set once. EntryJS passed simulated incoming/answer/end, outgoing acceptance, compose/send, page navigation, deletion, leaving a conversation, simulated reception, and marking it read. External fonts were blocked in the isolated browser check. This is a private test candidate, pending official editor validation and approval.
+
+For the first user test see [USERTEST.md](../integration/USERTEST.md). Extract the ringtone privately from the original HG OS 2 archive at the path pinned in pipeline.json. Do not add the original archive or standalone media to Git. Run `python3 tools/verify_usertest.py /private/data-only.ent /private/new-candidate-dir/05-messages.ent` to check fresh state and compare existing scenes, assets and unrelated scripts.
