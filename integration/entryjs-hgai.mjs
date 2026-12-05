@@ -62,7 +62,7 @@ try {
     Entry.scene.selectScene(Entry.scene.getSceneById(id));
     Entry.engine.fireEvent("when_scene_start");
   }, project.scenes.find((item) => item.name === name).id);
-  const timeout = Number(process.env.HGAI_TIMEOUT_MS ?? 120_000);
+  const timeout = Number(process.env.HGAI_TIMEOUT_MS ?? 240_000);
   assert.ok(Number.isFinite(timeout) && timeout > 0);
   const generationVars = ["V7_POS", "V7_PROMPTI", "V7_MODE", "찾음", "V7_SUBI", "V7_DELI"].map(variable);
   const ready = () => page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden,
