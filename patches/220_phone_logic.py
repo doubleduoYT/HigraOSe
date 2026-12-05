@@ -19,6 +19,9 @@ def apply(ctx):
     b = Blocks(ctx)
     ringtone = ctx.object(SCENE, HOST).owner["sprite"]["sounds"][0]["id"]
     stop_ring = ctx.add_message("전화 벨소리 정지")
+    pause = ctx.message_id("음악 일시정지")
+    resume = ctx.message_id("음악 재생")
+    resume_needed = "전화 음악 재개"
     b.receive(SCENE, HOST, "전화 벨소리 정지",
               b.block("sound_silent_all", "thisOnly", None), b.set(RING_AT, 0))
 
@@ -29,7 +32,9 @@ def apply(ctx):
         return [b.set(PEER, b.item("통신 연락처 ID", index)),
                 b.set(PEER_NAME, b.item("통신 연락처 이름", index)), b.set(DIRECTION, direction),
                 b.set(START, b.clock()), b.set(KEYS, ""), b.set(FEEDBACK, ""),
-                b.set(STATE, direction)]
+                b.set(STATE, direction), b.set(resume_needed, 0),
+                b.guard(b.state("음악 상태", "playing"),
+                        b.set(resume_needed, 1), b.block("message_cast_wait", pause, None))]
 
     def elapsed():
         return b.calc(b.clock(), "MINUS", b.get(START))
@@ -41,7 +46,10 @@ def apply(ctx):
         return [b.set(STATE, "finishing"), *[b.append(name, value) for name, value in zip(HISTORY, values, strict=True)],
                 b.guard(b.compare(b.size(HISTORY[0]), "GREATER", 20),
                         *[b.delete(name, 1) for name in HISTORY]),
-                b.set(FEEDBACK, outcomes[result]), *reset()]
+                b.block("message_cast_wait", stop_ring, None),
+                b.guard(b.both(b.state(resume_needed, 1), b.state("음악 상태", "paused")),
+                        b.block("message_cast_wait", resume, None)),
+                b.set(resume_needed, 0), b.set(FEEDBACK, outcomes[result]), *reset()]
 
     def end():
         return [b.guard(b.state(STATE, "incoming"), *finish("declined")),
@@ -82,7 +90,7 @@ def apply(ctx):
     b.receive(SCENE, HOST, "전화 종료", *end())
     b.click(SCENE, "전화 받기 버튼", connect("incoming"))
     b.click(SCENE, "전화 종료 버튼", *end())
-    b.boot(*reset(), b.set(KEYS, ""), b.set(FEEDBACK, ""), b.set(RING_AT, 0), *[b.clear_list(col) for col in HISTORY])
+    b.boot(*reset(), b.set(KEYS, ""), b.set(FEEDBACK, ""), b.set(RING_AT, 0), b.set(resume_needed, 0), *[b.clear_list(col) for col in HISTORY])
     b.start(SCENE, HOST, *reset(), b.set(KEYS, ""), b.set(FEEDBACK, ""))
     b.display(SCENE, HOST,
         b.choose(b.state(STATE, "incoming"),

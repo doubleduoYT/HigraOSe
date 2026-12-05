@@ -1,63 +1,178 @@
 #!/usr/bin/env python3
-"""Check a freshly built communication candidate before private delivery."""
+"""Check a fresh communication candidate before private delivery.
+
+This is an offline structural/clean-state check, not a substitute for Entry
+runtime tests or a comprehensive privacy/asset-rights audit.
+"""
 import argparse
 import json
+import re
 from pathlib import Path
 
 import ent_privacy
 
 
-def verify(baseline, candidate):
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class VerificationError(ValueError):
+    """A value-free candidate verification diagnostic."""
+
+
+def require(condition, message):
+    if not condition:
+        raise VerificationError(message)
+
+
+# Match the initial state of patches 015, 200/220 and 300/320.
+# Deliberately reject unreviewed new communication variables until their
+# initial states have been added to this contract.
+INITIAL_SCALARS = {
+    "전화 상태": "idle",
+    "전화 상대": "",
+    "전화 방향": "",
+    "전화 시작 시각": 0,
+    "전화 키패드": "",
+    "전화 음악 재개": 0,
+    "전화 안내": "",
+    "전화 상대 표시 이름": "",
+    "전화 다음 벨소리 시각": 0,
+    "문자 선택 상대": "",
+    "문자 다음 ID": 2,
+    "문자 입력 열림": "",
+    "문자 표시 행": 0,
+    "문자 탐색 행": 0,
+    "문자 임시 입력": "",
+    "문자 안내": "",
+    "문자 입력 상대": "",
+    "문자 탐색 기준": 0,
+    "문자 대화 세대": 0,
+    "문자 모달 세대": 0,
+    "문자 갱신 중": "",
+    "문자 상대 1 탐색": 0,
+    "문자 상대 1 미확인": 0,
+    "문자 상대 2 탐색": 0,
+    "문자 상대 2 미확인": 0,
+    "셸 모바일 입력 열림": "",
+    "셸 모바일 대답": "",
+}
+
+
+def initial_lists(catalog):
+    require(isinstance(catalog, dict) and len(catalog) == 2,
+            "reviewed contact catalog changed")
+    return {
+        "accList": [],
+        "통신 연락처 ID": list(catalog),
+        "통신 연락처 번호": [item["dial"] for item in catalog.values()],
+        "통신 연락처 이름": [item["label"] for item in catalog.values()],
+        **{f"전화 기록 {label}": [] for label in ("상대", "방향", "결과", "시간")},
+        "문자 ID": [1],
+        "문자 상대": ["sim-info"],
+        "문자 보낸 쪽": ["system"],
+        "문자 본문": ["HigraOS 메시지에 오신 것을 환영합니다. 이 대화는 기기 안에서만 동작하는 가상 메시지입니다."],
+        "문자 시각": [0],
+        "문자 읽음": [0],
+    }
+
+
+def check_session_state(project, catalog, *, phase3=False):
+    """Reject dirty exports, shared storage and unreviewed app state.
+
+    Diagnostics contain only fixed schema descriptions, not stored values.
+    """
+    lists = initial_lists(catalog)
+    scalars = dict(INITIAL_SCALARS)
+    if phase3:
+        scalars["문자 도착 대기"] = 0
+    known = set(scalars) | set(lists)
+    records = {}
+    for item in project["variables"]:
+        require(not item.get("isCloud") and not item.get("isRealTime"),
+                "candidate contains shared storage")
+        name = item.get("name", "")
+        if name.startswith(("전화 ", "문자 ", "통신 ")):
+            require(name in known, "unreviewed communication state")
+        if name in known:
+            require(name not in records, "duplicate session-state record")
+            records[name] = item
+    require(set(records) == known, "required session-state record missing")
+    for name, expected in scalars.items():
+        item = records[name]
+        value = item.get("value")
+        require(item.get("variableType") == "variable"
+                and type(value) is type(expected) and value == expected,
+                "scalar does not match clean initial state")
+    for name, values in lists.items():
+        item = records[name]
+        array = item.get("array")
+        require(item.get("variableType") == "list" and isinstance(array, list)
+                and len(array) == len(values),
+                "list does not match clean initial state")
+        for row, expected in zip(array, values, strict=True):
+            require(isinstance(row, dict) and set(row) == {"data"}
+                    and type(row["data"]) is type(expected) and row["data"] == expected,
+                    "list contains non-seed content")
+
+
+def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
+    pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
+    require(ent_privacy.sha256_file(baseline) == pipeline["baseline"]["sha256"],
+            "baseline SHA-256 mismatch")
+    if expected_sha256 is not None:
+        require(re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is not None,
+                "expected SHA-256 must be lowercase hex")
+        require(ent_privacy.sha256_file(candidate) == expected_sha256,
+                "candidate SHA-256 mismatch")
+
     before = json.loads(ent_privacy.read_project_bytes(baseline))
     after = json.loads(ent_privacy.read_project_bytes(candidate))
     base_objects = {o["id"]: o for o in before["objects"]}
     final_objects = {o["id"]: o for o in after["objects"]}
-    assert before["scenes"] == after["scenes"], "scene records changed"
+    require(len(base_objects) == len(before["objects"]) and
+            len(final_objects) == len(after["objects"]), "duplicate object ID")
+    require(base_objects.keys() <= final_objects.keys(), "original object removed")
+    require(before["scenes"] == after["scenes"], "scene records changed")
     changed_objects = set()
     for key, old in base_objects.items():
         new = final_objects[key]
-        assert {k: v for k, v in old.items() if k != "script"} == {
+        require({k: v for k, v in old.items() if k != "script"} == {
             k: v for k, v in new.items() if k != "script"
-        }, f"existing object attributes changed: {old['name']}"
+        }, "existing object attributes changed")
         if old["script"] != new["script"]:
             changed_objects.add(old["name"])
-    assert changed_objects <= {
+    require(changed_objects <= {
         "startButton", "{사용자}님, 반가워요!", "bg", "screen", "bg1", "ovlay",
         "keyb", "backButton1", "backButton2",
-    }, "unexpected modification of existing scripts"
+    } | ({"(1)엔트리봇"} if phase3 else set()), "unexpected modification of existing scripts")
     existing_functions = {f["id"]: f for f in before["functions"]}
     updated_functions = {f["id"]: f for f in after["functions"]}
-    assert set(existing_functions) == set(updated_functions)
-    assert all(func == updated_functions[key] for key, func in existing_functions.items()
-               if key != "5o8w"), "non-shell function changed"
+    require(len(existing_functions) == len(before["functions"]) and
+            len(updated_functions) == len(after["functions"]), "duplicate function ID")
+    require(set(existing_functions) == set(updated_functions), "function set changed")
+    require(all(func == updated_functions[key] for key, func in existing_functions.items()
+                if key not in ({"5o8w", "jdsg", "ytu9"} if phase3 else {"5o8w"})), "non-shell function changed")
 
     prior = ent_privacy.member_digest(baseline)
     built = ent_privacy.member_digest(candidate)
-    assert prior["link_groups"] == built["link_groups"]
-    assert prior["dirs"] <= built["dirs"]
-    assert all(built["content"].get(name) == digest for name, digest in prior["content"].items())
-    pipeline = json.loads((Path(__file__).parents[1] / "patches/pipeline.json").read_text())
+    require(prior["link_groups"] == built["link_groups"], "hardlink groups changed")
+    require(prior["dirs"] <= built["dirs"], "original directory removed")
+    require(all(built["content"].get(name) == digest
+                for name, digest in prior["content"].items()), "original asset changed")
     ringtone = pipeline["ringtone"]
-    assert built["content"].keys() - prior["content"].keys() == {ringtone["file"]}
-    assert built["content"][ringtone["file"]] == ringtone["sha256"]
-
-    variables = {v["name"]: v for v in after["variables"]}
-    for item in after["variables"]:
-        if item["name"].startswith(("전화 ", "문자 ", "통신 ")):
-            assert not item.get("isCloud") and not item.get("isRealTime")
-    for label in ("상대", "방향", "결과", "시간"):
-        assert variables[f"전화 기록 {label}"]["array"] == []
-    expected = {
-        "문자 ID": 1, "문자 상대": "sim-info", "문자 보낸 쪽": "system",
-        "문자 본문": "HigraOS 메시지에 오신 것을 환영합니다. 이 대화는 기기 안에서만 동작하는 가상 메시지입니다.",
-        "문자 시각": 0, "문자 읽음": 0,
-    }
-    for key, value in expected.items():
-        assert variables[key]["array"] == [{"data": value}], "fresh export contains non-seed messages"
-    assert variables["문자 다음 ID"]["value"] == 2
-    assert variables["전화 상태"]["value"] == "idle"
-    for key in ("문자 선택 상대", "문자 임시 입력", "문자 입력 상대", "전화 키패드"):
-        assert variables[key]["value"] == "", "fresh export contains interactive state"
+    require(built["content"].keys() - prior["content"].keys() == {ringtone["file"]},
+            "unexpected added archive member")
+    require(built["content"][ringtone["file"]] == ringtone["sha256"],
+            "ringtone SHA-256 mismatch")
+    catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
+    check_session_state(after, catalog, phase3=phase3)
+    if phase3:
+        fields = {"셸 FS 경로", "셸 FS 종류", "셸 FS 내용"}
+        original_vfs = {item["name"]: item["array"] for item in before["variables"] if item["name"] in fields}
+        built_vfs = {item["name"]: item["array"] for item in after["variables"] if item["name"] in fields}
+        require(built_vfs.keys() == fields and built_vfs == original_vfs and
+                len({len(column) for column in built_vfs.values()}) == 1,
+                "fresh VFS columns are changed or misaligned")
     print("Original scenes, assets, unrelated scripts and clean session state verified")
 
 
@@ -65,5 +180,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--expected-sha256", help="Pin the exact reviewed candidate for delivery")
+    parser.add_argument("--phase3", action="store_true", help="Accept the reviewed Phase 3 scope")
     args = parser.parse_args()
-    verify(args.baseline, args.candidate)
+    try:
+        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3)
+    except VerificationError as error:
+        parser.exit(1, f"error: {error}\n")
+    except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):
+        parser.exit(1, "error: candidate verification failed; no input values displayed\n")
