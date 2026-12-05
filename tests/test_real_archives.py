@@ -155,6 +155,23 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual(ent_inspect.analyze(after)["summary"]["blocks"], 17691 - 6 + 3)
             self.assertEqual([f for f in ent_inspect.analyze(after)["findings"] if f["severity"] == "error"], [])
 
+    def test_messages_state_stage(self):
+        """문자 단계 상태 패치: 스크립트 변경 없음, 새 변수·리스트는 모두 로컬, 평행 리스트 길이 같음."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "mesg.ent"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+                self.assertEqual(ent_patch.main(["apply", str(clean), str(out), "--patch", "messages-state"]), 0)
+            before, after = ent_inspect.load_project(clean), ent_inspect.load_project(out)
+            self.assertEqual([o["script"] for o in after["objects"]], [o["script"] for o in before["objects"]])
+            old = {v["id"] for v in before["variables"]}
+            new = [v for v in after["variables"] if v["id"] not in old]
+            self.assertEqual(len(new), 9)
+            self.assertTrue(all(not v.get("isCloud") and not v.get("isRealTime") for v in new))
+            self.assertEqual({len(v["array"]) for v in new if v["variableType"] == "list"}, {1})
+            self.assertEqual(len(after["messages"]) - len(before["messages"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
