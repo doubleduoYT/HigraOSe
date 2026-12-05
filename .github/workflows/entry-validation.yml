@@ -1,0 +1,138 @@
+name: Entry validation
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      release_gate:
+        description: Require an approved baseline and matching offline runtime evidence
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Entry tools and approved baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Run tool tests
+        id: tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Download and verify the approved sanitized baseline
+        if: vars.ENTRY_SANITIZED_SHA256 != ''
+        working-directory: ${{ runner.temp }}
+        env:
+          APPROVED_SHA256: ${{ vars.ENTRY_SANITIZED_SHA256 }}
+        run: |
+          [[ "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          curl --fail --silent --show-error --location --retry 3 \
+            --output baseline.ent \
+            https://github.com/doubleduoYT/HigraOSe/releases/download/entry-sanitized/HigraOS-Beta-v0.4.3e-public.ent
+          printf '%s  %s\n' "$APPROVED_SHA256" baseline.ent | sha256sum --check --strict
+      - name: Verify sanitized archive round trip and project integrity
+        id: baseline
+        if: vars.ENTRY_SANITIZED_SHA256 != ''
+        env:
+          RELEASE_GATE: ${{ inputs.release_gate }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          work="$(mktemp -d "$RUNNER_TEMP/entry.XXXXXX")"
+          original="$RUNNER_TEMP/baseline.ent"
+          repacked="$work/repacked.ent"
+          quiet_check() {
+            local step="$1"
+            shift
+            "$@" >/dev/null 2>&1 || { echo "::error::$step failed. Review locally."; return 1; }
+          }
+          quiet_check "Baseline validation" python3 tools/ent_package.py validate "$original"
+          quiet_check "Baseline extraction" python3 tools/ent_package.py unpack "$original" "$work/entry"
+          quiet_check "Baseline repack" python3 tools/ent_package.py pack "$work/entry" "$repacked"
+          quiet_check "Archive comparison" python3 tools/ent_package.py compare "$original" "$repacked"
+          quiet_check "Repack validation" python3 tools/ent_package.py validate "$repacked"
+
+          options=()
+          # Permit the transition only while the base revision lacks PR #4.
+          if [[ "$RELEASE_GATE" != true ]] && git cat-file -e "${BASE_SHA}^{commit}" &&
+             ! git cat-file -e "${BASE_SHA}:tools/ent_inspect.py" 2>/dev/null; then
+            options+=(--allow-missing)
+          fi
+          quiet_check "Static report comparison" python3 tools/check_ent_analysis.py "$original" "$repacked" "${options[@]}"
+
+      - name: Check release prerequisites
+        if: inputs.release_gate
+        env:
+          APPROVED_SHA256: ${{ vars.ENTRY_SANITIZED_SHA256 }}
+          RUNTIME_VERIFIED_SHA256: ${{ vars.ENTRY_RUNTIME_VERIFIED_SHA256 }}
+        run: |
+          if [[ ! "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ||
+                "$RUNTIME_VERIFIED_SHA256" != "$APPROVED_SHA256" ]]; then
+            echo "::error::The approved baseline and offline runtime evidence for the same hash are required."
+            exit 1
+          fi
+      - name: Write validation summary
+        if: always()
+        env:
+          TEST_RESULT: ${{ steps.tests.outcome }}
+          BASELINE_RESULT: ${{ steps.baseline.outcome }}
+        run: |
+          describe() {
+            case "$1" in
+              success) echo passed ;;
+              failure) echo failed ;;
+              *) echo 'not run' ;;
+            esac
+          }
+          {
+            echo "### Entry validation"
+            echo "- Tool tests: $(describe "$TEST_RESULT")"
+            echo "- Approved archive round trip: $(describe "$BASELINE_RESULT")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  source:
+    name: Edited source package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Build and verify the checked-in Entry source
+        env:
+          APPROVED_SHA256: ${{ vars.ENTRY_SANITIZED_SHA256 }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          trap 'echo "Edited source: failed" >> "$GITHUB_STEP_SUMMARY"' ERR
+          if ! test -f src/entry/temp/project.json; then
+            if git cat-file -e "${BASE_SHA}:src/entry/temp/project.json" 2>/dev/null ||
+               test -e src/entry-layout.json || test -d src/entry/temp; then
+              echo "::error::The checked-in Entry source is missing temp/project.json."
+              echo "Edited source: failed" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "::notice::Edited-source validation activates when src/entry/temp/project.json is imported."
+            echo "Edited source: not run" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ ! "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Edited source validation requires an approved sanitized baseline."
+            echo "Edited source: failed" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          package="$RUNNER_TEMP/edited.ent"
+          quiet_check() {
+            local step="$1"
+            shift
+            "$@" >/dev/null 2>&1 || { echo "::error::$step failed. Review locally."; return 1; }
+          }
+          quiet_check "Edited source packaging" python3 tools/ent_package.py pack src/entry "$package" --layout src/entry-layout.json
+          quiet_check "Edited source validation" python3 tools/ent_package.py validate "$package"
+          quiet_check "Edited source analysis" python3 tools/check_ent_analysis.py "$package"
+          echo "Edited source: passed" >> "$GITHUB_STEP_SUMMARY"
