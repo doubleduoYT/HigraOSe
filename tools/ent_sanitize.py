@@ -36,7 +36,7 @@ def load_policy(path):
     if path.stat().st_size > 65536:
         raise SanitizeError("policy exceeds size limit")
     policy = load_json(path.read_text(encoding="utf-8"))
-    if isinstance(policy, dict) and policy.get("version") == 1 and isinstance(policy.get("archives"), dict):
+    if isinstance(policy, dict) and policy.get("version") in (1, 2) and isinstance(policy.get("archives"), dict):
         return policy
     if not isinstance(policy, dict) or set(policy) != {"source_sha256", "clear_list_ids"}:
         raise SanitizeError("policy must specify source_sha256 and clear_list_ids")
@@ -97,6 +97,8 @@ def plan_changes(project, entry):
                     changes["keep_rows"] = rows
             elif action == "clear" and record.get("variableType") == "variable":
                 reset = rule.get("reset")
+                if reset == "":
+                    reset = "empty_text"
                 if not isinstance(reset, str) or reset not in reset_values:
                     raise SanitizeError("scalar reset requires an explicit neutral type")
                 value = reset_values[reset]
