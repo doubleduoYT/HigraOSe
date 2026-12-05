@@ -38,6 +38,11 @@ SANITIZED = {
     "HigraOS-Beta-v0.4.3e.ent": "0c4950d7d08d932ff72b1c8cf1b6cacf012891a4f0686c5b792869f5d2fc384e",
 }
 
+# ent_privacy 참조 정리본(0.4.3e)에 셸 패치 5개만 적용한 결과 (공개 후보 아님, 회귀 고정값)
+SHELL_PATCH_ARGS = [a for p in ("ki004-mobile-shell-input", "ki009-debug-overlay", "ki005-keyboard-modifiers",
+                                 "ki008-lock-command", "ki006-dedupe-and-version") for a in ("--patch", p)]
+SHELL_PATCHED = "9b0c9cc017e0d7cbc4768ce86efe013f3a9273d1cb409d0e25881cb48fdec16c"
+
 ARCHIVES = os.environ.get("HIGRAOS_ARCHIVES")
 BASELINE = "HigraOS-Beta-v0.4.3e.ent"
 BASELINE_SHA256 = "ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df"
@@ -122,6 +127,40 @@ class RealArchiveTest(unittest.TestCase):
             report = ent_inspect.analyze(clean)
             self.assertEqual(report["summary"]["blocks"], 17691)
             self.assertEqual([f for f in report["findings"] if f["severity"] == "error"], [])
+
+    def test_shell_patches_on_sanitized_baseline(self):
+        """정리본 0.4.3e + patches/ 셸 수정. 정적 확인만 (엔트리 실행 아님)."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = Path(tmp) / "clean.ent"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
+            outs = []
+            for i in range(2):
+                out = Path(tmp) / f"patched{i}.ent"
+                with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                    self.assertEqual(ent_patch.main(["apply", str(clean), str(out)] + SHELL_PATCH_ARGS), 0)
+                outs.append(out)
+            digest = hashlib.sha256(outs[0].read_bytes()).hexdigest()
+            self.assertEqual(digest, hashlib.sha256(outs[1].read_bytes()).hexdigest())  # 결정적
+            self.assertEqual(digest, SHELL_PATCHED)
+            self.assertEqual(ent_privacy.member_digest(clean), ent_privacy.member_digest(outs[0]))  # project.json 말고는 같음
+            before = ent_inspect.load_project(clean)
+            after = ent_inspect.load_project(outs[0])
+            report = ent_inspect.analyze(after)
+            self.assertEqual(report["summary"]["blocks"], 17711)
+            self.assertEqual([f for f in report["findings"] if f["severity"] == "error"], [])
+            # 바뀐 스크립트는 패치 대상 4개 오브젝트와 셸 명령 실행 함수뿐
+            changed = {o["name"] for o, b in zip(after["objects"], before["objects"]) if o["script"] != b["script"]}
+            self.assertEqual(changed, {"screen", "bg1", "ovlay", "keyb"})
+            changed_f = {f["id"] for f, b in zip(after["functions"], before["functions"]) if f["content"] != b["content"]}
+            self.assertEqual(changed_f, {"5o8w"})
+            # 변수: 디버그 모드 값과 새 OS 버전 말고는 그대로 (클라우드·리스트 포함)
+            bv = {v["id"]: v for v in before["variables"]}
+            diff = [v["name"] for v in after["variables"] if bv.get(v["id"]) != v]
+            self.assertEqual(sorted(diff), sorted(["디버그 모드", "OS 버전"]))
+            self.assertEqual({k: v for k, v in after.items() if k not in ("objects", "functions", "variables")},
+                             {k: v for k, v in before.items() if k not in ("objects", "functions", "variables")})
 
     def test_privacy_stage_pipeline(self):
         """정리본 → patches 개인정보 단계. 수집 블록 삭제 + Guest 판정 변경만, 원본 클라우드 변수 쓰기 0개 (정적)."""
