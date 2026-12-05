@@ -1,0 +1,195 @@
+"""ent_patch 단위 테스트 (합성 프로젝트 — 실제 데이터 아님, 도구 로직만 검증)."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import ent_patch  # noqa: E402
+import ent_privacy  # noqa: E402
+
+
+def blk(id_, type_, params=None, statements=None):
+    return {"id": id_, "x": 0, "y": 0, "type": type_, "params": params or [], "statements": statements or []}
+
+
+def project() -> dict:
+    t1 = [
+        blk("h1", "when_run_button_click"),
+        blk("if1", "if_else", [blk("c1", "boolean_basic_operator", [blk("g1", "get_variable", ["v1", None]), "EQUAL", blk("t1", "text", ["a"])]), None, None],
+            [[blk("s1", "set_variable", ["v1", blk("t2", "text", ["x"]), None])],
+             [blk("if2", "if_else", [blk("c2", "boolean_basic_operator", [blk("g2", "get_variable", ["v1", None]), "EQUAL", blk("t3", "text", ["a"])]), None, None],
+                  [[blk("s2", "set_variable", ["v1", blk("t4", "text", ["dup"]), None])],
+                   [blk("s3", "set_variable", ["v1", blk("t5", "text", ["else 0.3.5e!"]), None])]])]]),
+        blk("go", "start_scene", ["sc1", None]),
+    ]
+    return {
+        "scenes": [{"id": "sc1", "name": "main"}, {"id": "sc2", "name": "lock"}],
+        "objects": [{"id": "o1", "name": "bot", "scene": "sc1", "script": json.dumps([t1], ensure_ascii=False, separators=(",", ":"))},
+                    {"id": "o2", "name": "other", "scene": "sc2", "script": "[[{\"id\":\"z1\",\"x\":-0.000068,\"y\":0,\"type\":\"when_run_button_click\",\"params\":[],\"statements\":[]}]]"}],
+        "functions": [],
+        "variables": [{"id": "v1", "name": "상태", "variableType": "variable", "isCloud": False, "isRealTime": False, "value": 1, "visible": True},
+                      {"id": "cl", "name": "cloud", "variableType": "variable", "isCloud": True, "isRealTime": False, "value": ""}],
+    }
+
+
+class PatchToolTest(unittest.TestCase):
+    def setUp(self):
+        self.p = project()
+        self.ctx = ent_patch.Context(self.p, "test")
+
+    def test_find_and_untouched_bytes(self):
+        before = self.p["objects"][1]["script"]
+        self.ctx.set_param("go", 0, "sc1", "sc2", "start_scene")
+        self.ctx.flush()
+        self.assertEqual(self.p["objects"][1]["script"], before)  # 안 바꾼 스크립트는 바이트 그대로
+        self.assertIn('"sc2"', self.p["objects"][0]["script"])
+
+    def test_precondition_failure(self):
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.set_param("go", 0, "nope", "sc2")
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.find("t1", "number")
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.remove("t1")  # 식 블록은 구문 리스트에 없음
+
+    def test_clone_ids_unique_and_deterministic(self):
+        a = self.ctx.clone(self.ctx.find("if1")[0])
+        b = ent_patch.Context(project(), "test").clone(ent_patch.Context(project(), "test").find("if1")[0])
+        ids = [x["id"] for x, _, _ in ent_patch.iter_blocks([a])]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(set(ids).isdisjoint(self.ctx._all_ids() - set(ids)))
+        self.assertEqual(ids, [x["id"] for x, _, _ in ent_patch.iter_blocks([b])])
+
+    def test_unwrap_else_and_contains(self):
+        self.assertTrue(self.ctx.contains("if1", "if2", branch=1))
+        self.assertFalse(self.ctx.contains("if1", "if2", branch=0))
+        self.ctx.unwrap_else("if2")
+        self.ctx.flush()
+        th = json.loads(self.p["objects"][0]["script"])[0]
+        self.assertEqual([b["id"] for b in th[1]["statements"][1]], ["s3"])
+
+    def test_replace_expr_and_text(self):
+        self.ctx.replace_in_text("t5", "0.3.5e", "X")
+        self.ctx.replace_expr("t2", self.ctx.clone(self.ctx.find("g1")[0]))
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.replace_in_text("t4", "zz", "y")
+        self.ctx.flush()
+        s = self.p["objects"][0]["script"]
+        self.assertIn("else X!", s)
+        self.assertNotIn('"t2"', s)
+
+    def test_variables(self):
+        self.ctx.set_variable_value("상태", 1, 0)
+        self.assertEqual(self.p["variables"][0]["value"], 0)
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.set_variable_value("상태", "1", 0)  # 타입이 다르면 거부
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.set_variable_value("cloud", "", "x")  # 클라우드 변수는 건드리지 않음
+        v = self.ctx.add_variable("상태", "버전", "1.0")
+        self.assertFalse(v["visible"])
+        self.assertEqual(self.p["variables"][1]["id"], v["id"])
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.add_variable("cloud", "x", "")
+
+    def test_integrity(self):
+        self.ctx.set_param("go", 0, "sc1", "missing")
+        self.ctx.flush()
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_integrity(self.p)
+
+    def test_patch_modules_load(self):
+        mods = ent_patch.load_patches()
+        self.assertEqual(len({m.ID for m in mods}), len(mods))
+        self.assertTrue(all(isinstance(m.ISSUE, int) for m in mods))
+
+    def test_baseline_mismatch_writes_nothing(self):
+        """실제 패치를 다른 프로젝트에 적용하면 전제 조건에서 멈추고 출력 파일을 만들지 않는다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "p.json"
+            src.write_bytes(ent_privacy.dumps_preserving(project()))
+            dest = Path(tmp) / "out.json"
+            import contextlib, io
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc = ent_patch.main(["apply", str(src), str(dest)])
+            self.assertEqual(rc, 2)
+            self.assertFalse(dest.exists())
+
+    def test_pipeline_stages_and_baseline_check(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pdir = tmp / "patches"
+            pdir.mkdir()
+            (pdir / "010_a.py").write_text('ID="a"\nISSUE=1\nTITLE="a"\ndef apply(ctx):\n    ctx.set_param("go", 0, "sc1", "sc2", "start_scene")\n', encoding="utf-8")
+            (pdir / "110_b.py").write_text('ID="b"\nISSUE=2\nTITLE="b"\ndef apply(ctx):\n    ctx.replace_in_text("t5", "0.3.5e", "X")\n', encoding="utf-8")
+            src = tmp / "p.json"
+            src.write_bytes(ent_privacy.dumps_preserving(project()))
+            pipe = {"baseline": {"sha256": ent_privacy.sha256_file(src)},
+                    "stages": [{"name": "privacy", "issues": [1], "patches": ["a"]}, {"name": "shell", "issues": [2], "patches": ["b", "zz"]}]}
+            (pdir / "pipeline.json").write_text(json.dumps(pipe), encoding="utf-8")
+            # .json 입력은 write_archive 를 쓸 수 없으므로 load 단계만: 다른 입력은 거부되는지 확인
+            other = tmp / "o.json"
+            other.write_bytes(src.read_bytes() + b" ")
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc = ent_patch.main(["--patch-dir", str(pdir), "pipeline", str(other), str(tmp / "out")])
+            self.assertEqual(rc, 2)
+            self.assertFalse((tmp / "out").exists())
+            mods = ent_patch.load_patches(pdir)
+            self.assertEqual(ent_patch.stage_mods(mods, ["a"]), ([mods[0]], []))
+            found, missing = ent_patch.stage_mods(mods, ["b", "zz"])
+            self.assertEqual(([m.ID for m in found], missing), (["b"], ["zz"]))
+
+    def _with_assets(self):
+        p = project()
+        p["objects"][0]["sprite"] = {"pictures": [{"id": "pic1", "filename": "f1", "name": "a"}], "sounds": []}
+        p["objects"][0]["selectedPictureId"] = "pic1"
+        p["objects"][0]["entity"] = {"x": 0, "y": 0, "text": ""}
+        p["messages"] = [{"id": "m1", "name": "열기"}]
+        p["variables"].append({"id": "l1", "name": "버퍼", "variableType": "list", "isCloud": False,
+                               "isRealTime": False, "object": None, "array": [{"data": "x"}]})
+        return p
+
+    def test_clone_object_add_list_message(self):
+        p = self._with_assets()
+        ctx = ent_patch.Context(p, "t")
+        s = ctx.clone_object("main", "bot", "lock", "bot2", keep_script=True, x=10)
+        mid = ctx.add_message("전화 울림")
+        lst = ctx.add_list("버퍼", "가상", ["a", "b"])
+        head = ctx.clone(ctx.find("h1")[0])
+        head["type"], head["params"] = "when_message_cast", [None, mid]
+        ctx.add_thread(s, [head])
+        ctx.flush()
+        ent_patch.check_integrity(p)
+        new = [o for o in p["objects"] if o["name"] == "bot2"][0]
+        self.assertEqual(new["scene"], "sc2")
+        self.assertEqual(new["entity"]["x"], 10)
+        self.assertNotEqual(new["sprite"]["pictures"][0]["id"], "pic1")
+        self.assertEqual(new["sprite"]["pictures"][0]["filename"], "f1")  # 같은 자원 파일
+        self.assertEqual(new["selectedPictureId"], new["sprite"]["pictures"][0]["id"])
+        self.assertEqual(len(json.loads(new["script"])), 2)  # 복제 스레드 1 + 추가 1
+        self.assertFalse(lst["isCloud"])
+        self.assertEqual([i["data"] for i in lst["array"]], ["a", "b"])
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.add_message("전화 울림")
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.add_list("cloud", "x", [])
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.add_thread(s, [ctx.clone(ctx.find("go")[0])])  # 이벤트 없이 시작하는 스레드 거부
+
+    def test_integrity_catches_missing_message(self):
+        p = self._with_assets()
+        ctx = ent_patch.Context(p, "t")
+        ctx.set_param("go", 0, "sc1", "sc2", "start_scene")
+        b = ctx.find("go")[0]
+        b["type"], b["params"] = "message_cast", ["nope", None]
+        ctx.flush()
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_integrity(p)
+
+
+if __name__ == "__main__":
+    unittest.main()
