@@ -200,7 +200,7 @@ try {
   await seed(messageColumns, 2, [5, "sim-info", "self", "synthetic session", 0, 1]);
   await seed(phoneColumns, 2, ["sim-info", "incoming", "통화 종료", 1]);
   await scene("boot");
-  await page.evaluate(() => Entry.engine.fireEvent("when_run_button_click"));
+  await page.evaluate(() => Entry.engine.fireEvent("start"));
   await expect("문자 다음 ID", 2);
   await page.waitForFunction((ids) =>
     ids.every((id, i) => Entry.variableContainer.getList(id).getArray().length === (i < 4 ? 0 : 1)),
