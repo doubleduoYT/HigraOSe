@@ -2,4 +2,4 @@
 import json
 from pathlib import Path
 
-CONTACTS = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+CONTACTS = json.loads((Path(__file__).resolve().parents[2] / "patches" / "_contacts.json").read_text(encoding="utf-8"))
