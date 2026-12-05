@@ -30,6 +30,10 @@ const server = await serveProject({ project, assets, assetDirs: [], name: "hgai-
 const browser = await chromium.launch({ executablePath: chromiumPath });
 try {
   const page = await browser.newPage();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const heapBytes = async () => (await cdp.send("Performance.getMetrics")).metrics
+    .find(({ name }) => name === "JSHeapUsedSize")?.value ?? null;
   let runtimeErrors = 0;
   page.on("pageerror", () => runtimeErrors++);
   page.on("console", (event) => {
@@ -45,7 +49,6 @@ try {
     }
     return route.abort();
   });
-  const fail = (reason) => { throw new Error(reason); };
   const variable = (name) => project.variables.find((item) => item.name === name).id;
   const dialog = variable("HGAI 대화");
   const mode = variable("V7_MODE");
@@ -83,7 +86,8 @@ try {
         const state = await page.evaluate((ids) => ids.map((id) =>
           Number(Entry.variableContainer.getVariable(id).getValue())), generationVars);
         console.log(JSON.stringify({ elapsedMs: Math.round(performance.now() - start),
-          position: state[0], promptIndex: state[1], mode: state[2], found: state[3], ragIndex: state[4], typoIndex: state[5] }));
+          position: state[0], promptIndex: state[1], mode: state[2], found: state[3],
+          ragIndex: state[4], typoIndex: state[5], heapBytes: await heapBytes() }));
       }
       throw error;
     }
@@ -100,7 +104,8 @@ try {
         found: Number(Entry.variableContainer.getVariable(found).getValue()),
       };
     }, { dialog, mode, found, expected, prefix });
-    console.log(JSON.stringify({ ...observation, elapsedMs: Math.round(performance.now() - start) }));
+    console.log(JSON.stringify({ ...observation, elapsedMs: Math.round(performance.now() - start),
+      heapBytes: await heapBytes() }));
     return observation;
   }
 
@@ -129,7 +134,7 @@ try {
   await page.waitForTimeout(200);
   if (runtimeErrors) {
     console.error("FAIL HGAI native input initialization");
-    fail("HGAI input failed to initialize");
+    throw new Error("HGAI input failed to initialize");
   }
   const lengths = await snapshot();
   const cases = [];
@@ -228,6 +233,11 @@ try {
   });
   await check("non-dialog list lengths and runtime errors", async () => {
     assert.deepEqual(await snapshot(), lengths);
+    const ids = ["V7_PROMPTLEN", "V7_POS"].map(variable);
+    const [promptLength, position] = await page.evaluate((ids) => ids.map((id) =>
+      Number(Entry.variableContainer.getVariable(id).getValue())), ids);
+    assert.ok(promptLength >= 0 && promptLength <= 12);
+    assert.ok(position >= 0 && position <= 30);
     assert.equal(runtimeErrors, 0);
   });
   assert.ok(cases.length > 0, "No HGAI checks matched");

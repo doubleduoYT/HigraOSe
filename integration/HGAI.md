@@ -22,7 +22,8 @@ The local serve session blocks browser requests outside loopback except for
 intercepted vendor asset responses. Browser reports and API requests are blocked.
 Questions and answers stay out of the report. Each completed turn reports mode,
 answer length and elapsed time through the next visible input. Timeouts report
-numeric search and generation progress. A failed case exits nonzero. The runner
+numeric search and generation progress. The Chromium JS heap metric is a point
+sample and excludes native allocations. A failed case exits nonzero. The runner
 checks history bounds, stability of other list lengths, identical generated text
 on repeat, and that an interrupted turn stops writing to the transcript after Back.
 This environment does not cover physical keyboard or Entry Offline import.
