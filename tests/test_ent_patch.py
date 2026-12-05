@@ -138,6 +138,11 @@ class PatchToolTest(unittest.TestCase):
                 rc = ent_patch.main(["--patch-dir", str(pdir), "pipeline", str(other), str(tmp / "out")])
             self.assertEqual(rc, 2)
             self.assertFalse((tmp / "out").exists())
+            with contextlib.redirect_stderr(io.StringIO()) as diagnostic:
+                rc = ent_patch.main(["--patch-dir", str(pdir), "pipeline", str(src), str(tmp / "out")])
+            self.assertEqual(rc, 2)
+            self.assertIn("zz", diagnostic.getvalue())
+            self.assertFalse((tmp / "out").exists())
             mods = ent_patch.load_patches(pdir)
             self.assertEqual(ent_patch.stage_mods(mods, ["a"]), ([mods[0]], []))
             found, missing = ent_patch.stage_mods(mods, ["b", "zz"])

@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import ent_dump  # noqa: E402
 import ent_inspect  # noqa: E402
+import ent_sanitize
 import ent_patch  # noqa: E402
 import ent_privacy  # noqa: E402
 
@@ -168,9 +169,8 @@ class RealArchiveTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             clean, out = Path(tmp) / "clean.ent", Path(tmp) / "pipe"
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                self.assertEqual(ent_privacy.main(["sanitize", str(self.baseline), str(clean), "--policy", str(POLICY)]), 0)
-                # Codex 생성기 출력과 project.json 이 같은 참조 정리본이라 해시만 달라서 --allow-other-input
-                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out), "--allow-other-input"]), 0)
+                ent_sanitize.sanitize(self.baseline, POLICY, clean)
+                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out)]), 0)
             manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["stages"][0]["stage"], "privacy")
             before = ent_inspect.load_project(clean)

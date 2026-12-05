@@ -1,5 +1,5 @@
 {
-  "description": "공개 후보 생성 순서. 원본 → (Codex ent_sanitize + privacy/policy.json) → baseline → 아래 단계를 순서대로. 단계는 patches 의 ID 목록으로 정하고, 단계 안에서는 적힌 순서대로 적용한다. 목록에 있지만 이 브랜치에 없는 패치는 건너뛴다(manifest 에 기록).",
+  "description": "Canonical ordered build from an independently verified sanitized baseline. Every listed patch is required.",
   "baseline": {
     "file": "HigraOS-Beta-v0.4.3e-public.ent",
     "source_sha256": "ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df",
@@ -53,7 +53,12 @@
         22
       ],
       "patches": [
-        "phone-state"
+        "phone-state",
+        "phone-ui",
+        "phone-logic"
+      ],
+      "requires": [
+        "communications"
       ]
     },
     {
@@ -62,7 +67,12 @@
         23
       ],
       "patches": [
-        "messages-state"
+        "messages-state",
+        "messages-ui",
+        "messages-logic"
+      ],
+      "requires": [
+        "communications"
       ]
     }
   ]

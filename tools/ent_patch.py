@@ -20,6 +20,7 @@ import argparse
 import copy
 import hashlib
 import importlib.util
+import tempfile
 import json
 import sys
 from pathlib import Path
@@ -412,6 +413,13 @@ def load_pipeline(patch_dir: Path) -> dict:
     ids = [i for st in data["stages"] for i in st["patches"]]
     if len(set(names)) != len(names) or len(set(ids)) != len(ids):
         raise PatchError("pipeline.json 단계 이름·패치 ID 중복")
+    previous = set()
+    for stage in data["stages"]:
+        if (not stage["patches"] or not stage["name"].isascii()
+                or not stage["name"].isalpha()
+                or not set(stage.get("requires", [])) <= previous):
+            raise PatchError("pipeline.json 단계 또는 의존성 오류")
+        previous.add(stage["name"])
     return data
 
 
@@ -435,42 +443,50 @@ def cmd_pipeline(args) -> int:
     pipe = load_pipeline(patch_dir)
     src, out = Path(args.src), Path(args.outdir)
     digest = P.sha256_file(src)
-    if digest != pipe["baseline"]["sha256"] and not args.allow_other_input:
-        raise PatchError("입력이 pipeline.json 의 baseline SHA-256 과 다름 (--allow-other-input 으로만 진행)")
-    out.mkdir(parents=True, exist_ok=False)
+    if digest != pipe["baseline"]["sha256"]:
+        raise PatchError("입력이 pipeline.json 의 기준 SHA-256과 다름")
     mods = load_patches(patch_dir)
     listed = {i for st in pipe["stages"] for i in st["patches"]}
-    stray = sorted(m.ID for m in mods if m.ID not in listed)
-    if stray:
-        raise PatchError(f"pipeline.json 어느 단계에도 없는 패치: {stray}")
+    present = {m.ID for m in mods}
+    if listed != present:
+        raise PatchError(f"필수/미등록 패치 불일치: missing={sorted(listed - present)}, extra={sorted(present - listed)}")
+    if out.exists() or out.is_symlink():
+        raise PatchError("출력 디렉터리가 이미 있음")
     base_raw = P.read_project_bytes(src)
-    manifest = {"input": {"file": src.name, "sha256": digest,
-                          "matches_baseline": digest == pipe["baseline"]["sha256"]}, "stages": []}
-    cur_src, cur_raw, n = src, base_raw, 0
-    for st in pipe["stages"]:
-        sm, missing = stage_mods(mods, st["patches"])
-        if not sm:
-            manifest["stages"].append({"stage": st["name"], "skipped": True, "missing": missing})
-            continue
-        n += 1
-        cum = out / f"{n:02d}-{st['name']}.ent"
-        new_raw, log = _apply_bytes(cur_raw, sm)
-        P.write_archive(cur_src, cum, new_raw)
-        alone = out / f"only-{st['name']}.ent"
-        alone_raw, _ = _apply_bytes(base_raw, sm)
-        P.write_archive(src, alone, alone_raw)
-        manifest["stages"].append({
-            "stage": st["name"], "issues": st["issues"], "patches": [m.ID for m in sm], "missing": missing,
-            "input_sha256": P.sha256_file(cur_src), "output": cum.name, "output_sha256": P.sha256_file(cum),
-            "only_output": alone.name, "only_sha256": P.sha256_file(alone), "changes": len(log),
-        })
-        cur_src, cur_raw = cum, new_raw
-    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    for st in manifest["stages"]:
-        if st.get("skipped"):
-            print(f"{st['stage']}: 건너뜀 (이 브랜치에 패치 없음)")
-            continue
-        print(f"{st['stage']}: 패치 {len(st['patches'])}개, 변경 {st['changes']}건, 누적 {st['output_sha256'][:12]}…, 단독 {st['only_sha256'][:12]}…")
+    manifest = {"input": {"sha256": digest, "matches_baseline": digest == pipe["baseline"]["sha256"]},
+                "stages": []}
+    cur_raw, cur_src = base_raw, src
+    names = {stage["name"]: stage for stage in pipe["stages"]}
+    with tempfile.TemporaryDirectory(dir=out.parent) as staging:
+        output = Path(staging) / "candidate"
+        output.mkdir(mode=0o700)
+        for number, st in enumerate(pipe["stages"], 1):
+            sm, _ = stage_mods(mods, st["patches"])
+            cum = output / f"{number:02d}-{st['name']}.ent"
+            new_raw, log = _apply_bytes(cur_raw, sm)
+            P.write_archive(cur_src, cum, new_raw)
+            alone = output / f"only-{st['name']}.ent"
+            prerequisite_ids = [patch for name in st.get("requires", []) for patch in names[name]["patches"]]
+            independent, _ = stage_mods(mods, prerequisite_ids + st["patches"])
+            alone_raw, _ = _apply_bytes(base_raw, independent)
+            P.write_archive(src, alone, alone_raw)
+            manifest["stages"].append({
+                "stage": st["name"], "patches": st["patches"], "requires": st.get("requires", []),
+                "input_sha256": P.sha256_file(cur_src), "output": cum.name, "output_sha256": P.sha256_file(cum),
+                "only_output": alone.name, "only_sha256": P.sha256_file(alone), "changes": len(log),
+            })
+            cur_src, cur_raw = cum, new_raw
+        (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        out.mkdir(mode=0o700)
+        try:
+            for candidate in output.iterdir():
+                candidate.rename(out / candidate.name)
+        except OSError:
+            for candidate in out.iterdir():
+                candidate.unlink()
+            out.rmdir()
+            raise
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -524,7 +540,6 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("pipeline", help="patches/pipeline.json 순서로 단계별 후보 생성")
     pp.add_argument("src")
     pp.add_argument("outdir")
-    pp.add_argument("--allow-other-input", action="store_true")
     args = ap.parse_args(argv)
     try:
         return {"list": cmd_list, "apply": cmd_apply, "pipeline": cmd_pipeline}[args.cmd](args)
