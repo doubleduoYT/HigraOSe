@@ -235,6 +235,22 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual((names[lock["params"][0]["params"][0]], lock["params"][1], lock["params"][2]["params"][0]),
                              ("문자 갱신 중", "EQUAL", ""))
 
+    def test_music_clone_report(self):
+        """Static: MusicService clones differ only in the music scene; MusicSpectrumDriver is uniform."""
+        import ent_clone_diff
+        report = ent_clone_diff.compare(ent_inspect.load_project(self.baseline),
+                                        assets=ent_clone_diff.asset_digests(self.baseline))
+        service = report["objects"]["MusicService"]
+        self.assertEqual(service["clones"], 16)
+        self.assertEqual([v["scenes"] for v in service["variants"][1:]], [["music"]])
+        self.assertEqual(service["variants"][1]["differs_in"], ["script"])
+        diff = service["variants"][1]["script_diff"]
+        self.assertEqual((diff["common_threads"], diff["only_in_reference"], diff["only_in_variant"]), (4, [], []))
+        self.assertEqual([c["head"] for c in diff["changed_threads"]], ["when_scene_start"])
+        self.assertEqual(service["asset_copies"]["distinct_contents"], 4)
+        driver = report["objects"]["MusicSpectrumDriver"]
+        self.assertEqual((driver["clones"], len(driver["variants"])), (16, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
