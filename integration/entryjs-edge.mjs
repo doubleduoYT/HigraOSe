@@ -1,0 +1,573 @@
+// Independent Phase 3 edge cases on native blocks in the pinned local EntryJS player.
+// Events are injected (scene/click/signal); this is not pointer, audio or official-import evidence.
+// Each case prints PASS or FAIL with measured values and the script exits non-zero on any FAIL.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [upstream, playwright, chromiumPath, root] = process.argv.slice(2);
+if (!root) throw new Error("usage: node entryjs-edge.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
+const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
+const { serveProject } = await local(upstream, "packages/player/index.ts");
+const { chromium } = await local(".", playwright);
+const project = JSON.parse(readFileSync(path.join(root, "temp/project.json"), "utf8"));
+
+// Test-only signal that runs the real shell function (same approach as entryjs-system.mjs).
+const shellScene = project.scenes.find(({ name }) => name === "shell").id;
+const endpoint = project.objects.find(({ name, scene }) => name === "shell" && scene === shellScene);
+const signal = "edgeshell";
+const done = "edgedone";
+project.messages.push({ id: signal, name: "Synthetic edge shell runner" });
+project.variables.push({ ...project.variables.find((v) => v.name === "셸 활성화"), id: done,
+  name: "Synthetic edge done", value: 0, visible: false });
+const script = JSON.parse(endpoint.script);
+script.push([
+  { id: "edgeevt", type: "when_message_cast", params: [null, signal], statements: [] },
+  { id: "edgeinv", type: "func_5o8w", params: [], statements: [] },
+  { id: "edgeset", type: "set_variable", params: [done,
+    { id: "edgeone", type: "number", params: ["1"], statements: [] }, null], statements: [] },
+]);
+endpoint.script = JSON.stringify(script);
+
+const urls = new Set(project.objects.flatMap(({ sprite }) =>
+  [...(sprite?.pictures ?? []), ...(sprite?.sounds ?? [])].map((item) => item.fileurl)));
+const assets = [...urls].filter((url) =>
+  typeof url === "string" && /^temp\/(?:[\w.-]+\/)*[\w.-]+$/.test(url) &&
+  !url.split("/").some((part) => part === "." || part === "..") && existsSync(path.join(root, url)),
+).map((target) => ({ target, source: path.resolve(root, target) }));
+const template = readFileSync(path.join(upstream, "packages/player/src/template.ts"), "utf8");
+const vendor = new Map();
+for (const url of new Set(template.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/[^'"]+/g))) {
+  const body = execFileSync("curl", ["-fsSL", "--max-time", "20", url], { maxBuffer: 16 * 1024 * 1024 });
+  vendor.set(url, { body, contentType: url.endsWith(".css") ? "text/css" : "application/javascript" });
+}
+
+const results = [];
+function record(name, ok, detail) {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${detail}`);
+}
+
+const server = await serveProject({ project, assets, assetDirs: [], name: "synthetic-edge",
+  cwd: upstream, port: 0, reload: false });
+const browser = await chromium.launch({ executablePath: chromiumPath });
+try {
+  const page = await browser.newPage();
+  const runtimeErrors = [];
+  page.on("pageerror", (error) => runtimeErrors.push(String(error).slice(0, 120)));
+  page.on("console", (event) => {
+    if (/Runtime Error/.test(event.text())) runtimeErrors.push(event.text().slice(0, 120));
+  });
+  const origin = new URL(server.url).origin;
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin && !url.pathname.startsWith("/api/")) return route.continue();
+    if (route.request().method() === "GET" && vendor.has(url.href)) return route.fulfill(vendor.get(url.href));
+    return route.abort();
+  });
+  await page.goto(server.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  await page.waitForFunction(() => window.Entry?.scene?.selectedScene && document.querySelector("canvas"),
+    null, { timeout: 30_000 });
+  await page.locator("#start-gate").click();
+  await page.locator("#start-gate").waitFor({ state: "detached" });
+
+  const sceneId = (name) => project.scenes.find((s) => s.name === name).id;
+  const variable = (name) => {
+    const found = project.variables.find((v) => v.name === name);
+    if (!found) throw new Error(`missing variable ${name}`);
+    return found.id;
+  };
+  const message = (name) => project.messages.find((m) => m.name === name).id;
+  const read = (name) => page.evaluate((id) => Entry.variableContainer.getVariable(id).getValue(), variable(name));
+  const write = (name, value) => page.evaluate(([id, value]) =>
+    Entry.variableContainer.getVariable(id).setValue(value), [variable(name), value]);
+  const rows = (name) => page.evaluate((id) =>
+    Entry.variableContainer.getList(id).getArray().map((row) => row.data), variable(name));
+  const lengths = (columns) => page.evaluate((ids) =>
+    ids.map((id) => Entry.variableContainer.getList(id).getArray().length), columns.map(variable));
+  const currentScene = () => page.evaluate(() => Entry.scene.selectedScene.id);
+  async function scene(name) {
+    await page.evaluate((id) => {
+      Entry.scene.selectScene(Entry.scene.getSceneById(id));
+      Entry.engine.fireEvent("when_scene_start");
+    }, sceneId(name));
+  }
+  async function waitScene(name, timeout = 10000) {
+    await page.waitForFunction((id) => Entry.scene.selectedScene.id === id, sceneId(name), { timeout });
+  }
+  async function waitValue(name, expected, timeout = 8000) {
+    return page.waitForFunction(({ id, expected }) =>
+      String(Entry.variableContainer.getVariable(id).getValue()) === String(expected),
+      { id: variable(name), expected }, { timeout }).then(() => true, () => false);
+  }
+  // Fire several native events in the same JavaScript task (same Entry tick).
+  async function burst(events) {
+    await page.evaluate((events) => {
+      for (const [kind, target] of events) {
+        if (kind === "signal") Entry.engine.raiseMessage(target);
+        else Entry.engine.fireEventOnEntity(kind, Entry.container.getObject(target).entity);
+      }
+    }, events);
+  }
+  const object = (sceneName, name) =>
+    project.objects.find((o) => o.name === name && o.scene === sceneId(sceneName)).id;
+  const click = (sceneName, name) => [name.startsWith("backButton") ? "when_object_click_canceled"
+    : "when_object_click", object(sceneName, name)];
+  const settle = (ms = 400) => page.waitForTimeout(ms);
+  const aligned = (values) => values.every((v) => v === values[0]);
+
+  const phoneColumns = ["전화 기록 상대", "전화 기록 방향", "전화 기록 결과", "전화 기록 시간"];
+  const messageColumns = ["문자 ID", "문자 상대", "문자 보낸 쪽", "문자 본문", "문자 시각", "문자 읽음"];
+
+  await page.waitForTimeout(1500);
+  await waitValue("문자 갱신 중", "");
+  const play = message("음악 재생");
+  const pause = message("음악 일시정지");
+
+  const only = process.env.EDGE_ONLY ?? "PMVB";
+  // ---------- Phone ----------
+  async function phoneCase(name, body) {
+    if (!only.includes("P")) return;
+    await scene("call");
+    await waitValue("전화 상태", "idle");
+    try { await body(); } catch (error) { record(name, false, `exception ${String(error).slice(0, 160)}`); }
+  }
+
+  await phoneCase("P1 Back during connected call restores music and records once", async () => {
+    await burst([["signal", play]]);
+    await waitValue("음악 상태", "playing");
+    const before = (await lengths(phoneColumns))[0];
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("음악 상태", "paused");
+    await burst([click("call", "전화 받기 버튼")]);
+    await waitValue("전화 상태", "connected");
+    await burst([click("call", "backButton1")]);
+    await waitScene("home");
+    await settle();
+    const lens = await lengths(phoneColumns);
+    const music = await read("음악 상태");
+    const state = await read("전화 상태");
+    const ringAt = await read("전화 다음 벨소리 시각");
+    const outcome = (await rows("전화 기록 결과")).at(-1);
+    record("P1 Back during connected call restores music and records once",
+      state === "idle" && music === "playing" && lens[0] === before + 1 && aligned(lens) && Number(ringAt) === 0,
+      `state=${state} music=${music} rows ${before}->${lens.join("/")} outcome=${outcome} ringAt=${ringAt}`);
+  });
+
+  await phoneCase("P2 User-paused music stays paused after a call", async () => {
+    await burst([["signal", pause]]);
+    await waitValue("음악 상태", "paused");
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("전화 상태", "incoming");
+    await burst([click("call", "전화 종료 버튼")]);
+    await waitValue("전화 상태", "idle");
+    await settle();
+    const music = await read("음악 상태");
+    const flag = await read("전화 음악 재개");
+    record("P2 User-paused music stays paused after a call", music === "paused" && Number(flag) === 0,
+      `music=${music} resumeFlag=${flag}`);
+  });
+
+  await phoneCase("P3 Ownership: user pauses again during a call", async () => {
+    await burst([["signal", play]]);
+    await waitValue("음악 상태", "playing");
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("음악 상태", "paused");
+    // The user resumes and then pauses music manually while ringing.
+    await burst([["signal", play]]);
+    await waitValue("음악 상태", "playing");
+    await burst([["signal", pause]]);
+    await waitValue("음악 상태", "paused");
+    await burst([click("call", "전화 종료 버튼")]);
+    await waitValue("전화 상태", "idle");
+    await settle();
+    const music = await read("음악 상태");
+    // Informational: the patch resumes because its flag is still set; whether that is desired is a design call.
+    record("P3 Ownership: user pauses again during a call (informational)", true,
+      `music after call=${music} (patch resumes whenever its own flag is set and music is paused)`);
+  });
+
+  await phoneCase("P4 End click and timeout in the same tick record one row", async () => {
+    const before = (await lengths(phoneColumns))[0];
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("전화 상태", "incoming");
+    await write("전화 시작 시각", -100);
+    await burst([click("call", "전화 종료 버튼"), click("call", "전화 종료 버튼")]);
+    await waitValue("전화 상태", "idle");
+    await settle(600);
+    const lens = await lengths(phoneColumns);
+    const outcome = (await rows("전화 기록 결과")).at(-1);
+    record("P4 End click and timeout in the same tick record one row",
+      lens[0] === Math.min(before + 1, 20) && aligned(lens),
+      `rows ${before}->${lens.join("/")} outcome=${outcome}`);
+  });
+
+  await phoneCase("P5 End and Back in the same tick", async () => {
+    const before = (await lengths(phoneColumns))[0];
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("전화 상태", "incoming");
+    await burst([click("call", "전화 받기 버튼")]);
+    await waitValue("전화 상태", "connected");
+    await burst([click("call", "전화 종료 버튼"), click("call", "backButton1")]);
+    await waitScene("home");
+    await settle(600);
+    const lens = await lengths(phoneColumns);
+    const state = await read("전화 상태");
+    record("P5 End and Back in the same tick", state === "idle" && lens[0] === Math.min(before + 1, 20) && aligned(lens),
+      `state=${state} rows ${before}->${lens.join("/")}`);
+  });
+
+  await phoneCase("P5b End and Back in the same tick while music was paused by the call", async () => {
+    await burst([["signal", play]]);
+    await waitValue("음악 상태", "playing");
+    await burst([click("call", "전화 수신 버튼")]);
+    await waitValue("음악 상태", "paused");
+    await burst([click("call", "전화 받기 버튼")]);
+    await waitValue("전화 상태", "connected");
+    await burst([click("call", "전화 종료 버튼"), click("call", "backButton1")]);
+    await waitScene("home");
+    await settle(800);
+    const music = await read("음악 상태");
+    const state = await read("전화 상태");
+    const flag = await read("전화 음악 재개");
+    record("P5b End and Back in the same tick while music was paused by the call",
+      music === "playing" && state === "idle",
+      `music=${music} state=${state} resumeFlag=${flag}`);
+  });
+
+  await phoneCase("P6 Repeated incoming signal while busy starts one call", async () => {
+    const before = (await lengths(phoneColumns))[0];
+    const sig = message("전화 수신");
+    await burst([["signal", sig], ["signal", sig], ["signal", sig]]);
+    await waitValue("전화 상태", "incoming");
+    await settle();
+    await burst([click("call", "전화 키 1"), click("call", "전화 발신 버튼")]);
+    await settle();
+    const state = await read("전화 상태");
+    await burst([click("call", "전화 종료 버튼")]);
+    await waitValue("전화 상태", "idle");
+    await settle();
+    const lens = await lengths(phoneColumns);
+    record("P6 Repeated incoming signal while busy starts one call",
+      state === "incoming" && lens[0] === Math.min(before + 1, 20) && aligned(lens),
+      `state during=${state} rows ${before}->${lens.join("/")}`);
+  });
+
+  for (const gap of [17, 50, 120]) {
+    await phoneCase(`P5c End then Back ${gap} ms later`, async () => {
+      await burst([["signal", play]]);
+      await waitValue("음악 상태", "playing");
+      await burst([click("call", "전화 수신 버튼")]);
+      await waitValue("음악 상태", "paused");
+      await burst([click("call", "전화 받기 버튼")]);
+      await waitValue("전화 상태", "connected");
+      await burst([click("call", "전화 종료 버튼")]);
+      await page.waitForTimeout(gap);
+      await burst([click("call", "backButton1")]);
+      await waitScene("home");
+      await settle(800);
+      const music = await read("음악 상태");
+      const state = await read("전화 상태");
+      record(`P5c End then Back ${gap} ms later`, music === "playing" && state === "idle", `music=${music} state=${state}`);
+    });
+  }
+
+  // ---------- Messages ----------
+  async function messageCase(name, body) {
+    if (!only.includes("M")) return;
+    await scene("mesg");
+    await waitValue("문자 갱신 중", "");
+    try { await body(); } catch (error) { record(name, false, `exception ${String(error).slice(0, 160)}`); }
+  }
+  async function idsOk() {
+    const ids = (await rows("문자 ID")).map(Number);
+    return ids.every((id, i) => i === 0 || id > ids[i - 1]);
+  }
+  const arrival = message("문자 도착");
+
+  async function waitNext(target, timeout = 30000) {
+    return page.waitForFunction(({ id, target }) =>
+      Number(Entry.variableContainer.getVariable(id).getValue()) >= target,
+      { id: variable("문자 다음 ID"), target }, { timeout }).then(() => true, () => false);
+  }
+  // The receiver runs in the frame after a signal; the display loop drains one arrival per 0.2 s.
+  await messageCase("M1 Five arrivals in separate frames are all stored, aligned", async () => {
+    const before = (await lengths(messageColumns))[0];
+    const next = Number(await read("문자 다음 ID"));
+    for (let i = 0; i < 5; i++) { await burst([["signal", arrival]]); await page.waitForTimeout(40); }
+    await waitNext(next + 5);
+    await waitValue("문자 도착 대기", 0);
+    await waitValue("문자 갱신 중", "");
+    const lens = await lengths(messageColumns);
+    const nextAfter = Number(await read("문자 다음 ID"));
+    record("M1 Five arrivals in separate frames are all stored, aligned",
+      lens[0] === before + 5 && aligned(lens) && nextAfter === next + 5 && await idsOk(),
+      `rows ${before}->${lens.join("/")} nextId ${next}->${nextAfter}`);
+  });
+
+  await messageCase("M1b Same-frame duplicate arrival signals (informational)", async () => {
+    const next = Number(await read("문자 다음 ID"));
+    await burst(Array.from({ length: 5 }, () => ["signal", arrival]));
+    await waitNext(next + 1, 3000);
+    await page.waitForTimeout(2000);
+    await waitValue("문자 도착 대기", 0);
+    const processed = Number(await read("문자 다음 ID")) - next;
+    record("M1b Same-frame duplicate arrival signals (informational)", true,
+      `${processed}/5 stored from five same-frame signals`);
+  });
+
+  await messageCase("M2 Arrivals beyond the 100 pending bound while the lock is held", async () => {
+    const next = Number(await read("문자 다음 ID"));
+    await write("문자 갱신 중", "1");
+    for (let i = 0; i < 105; i++) {
+      await page.evaluate(([lock, sig]) => {
+        Entry.variableContainer.getVariable(lock).setValue("1"); Entry.engine.raiseMessage(sig);
+      }, [variable("문자 갱신 중"), arrival]);
+      await page.waitForTimeout(20);
+    }
+    await page.waitForTimeout(300);
+    const pendingPeak = Number(await read("문자 도착 대기"));
+    await write("문자 갱신 중", "");
+    await waitValue("문자 도착 대기", 0, 60000);
+    await waitValue("문자 갱신 중", "");
+    const lens = await lengths(messageColumns);
+    const processed = Number(await read("문자 다음 ID")) - next;
+    record("M2 Arrivals beyond the 100 pending bound while the lock is held",
+      pendingPeak === 100 && processed === 100 && aligned(lens) && lens[0] <= 100 && await idsOk(),
+      `pending peak=${pendingPeak} stored=${processed}/105 (overflow dropped silently) rows=${lens.join("/")}`);
+  });
+
+  await messageCase("M3 Arrivals while the compose modal is open", async () => {
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    const next = Number(await read("문자 다음 ID"));
+    await burst([click("mesg", "문자 작성 버튼")]);
+    await waitValue("문자 입력 열림", "1");
+    await burst([["signal", arrival]]); await page.waitForTimeout(40); await burst([["signal", arrival]]);
+    await waitNext(next + 2);
+    await waitValue("문자 갱신 중", "");
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    await page.evaluate(() => { Entry.stage.inputField.value("edge compose"); Entry.dispatchEvent("canvasInputComplete"); });
+    await waitValue("문자 입력 열림", "");
+    await waitValue("문자 갱신 중", "");
+    const lens = await lengths(messageColumns);
+    const nextAfter = Number(await read("문자 다음 ID"));
+    const bodies = await rows("문자 본문");
+    record("M3 Arrivals while the compose modal is open",
+      nextAfter === next + 3 && aligned(lens) && bodies.includes("edge compose") && await idsOk(),
+      `nextId ${next}->${nextAfter} rows=${lens.join("/")} composedStored=${bodies.includes("edge compose")}`);
+  });
+
+  await messageCase("M3b Submit while another mutation holds the lock", async () => {
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    const next = Number(await read("문자 다음 ID"));
+    await burst([click("mesg", "문자 작성 버튼")]);
+    await waitValue("문자 입력 열림", "1");
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    // Model a scan (open/prev/next/delete) that is still running when the user submits.
+    await write("문자 갱신 중", "1");
+    await page.evaluate(() => { Entry.stage.inputField.value("submitted during scan"); Entry.dispatchEvent("canvasInputComplete"); });
+    await waitValue("문자 입력 열림", "");
+    await write("문자 갱신 중", "");
+    await page.waitForTimeout(600);
+    const stored = (await rows("문자 본문")).includes("submitted during scan");
+    const status = await read("문자 안내");
+    record("M3b Submit while another mutation holds the lock",
+      stored || String(status) !== "",
+      `stored=${stored} feedback=${JSON.stringify(String(status))} nextId ${next}->${await read("문자 다음 ID")}`);
+  });
+
+  await messageCase("M3d Tap 이전 while composing, then submit", async () => {
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    await burst([click("mesg", "문자 작성 버튼")]);
+    await waitValue("문자 입력 열림", "1");
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    await burst([click("mesg", "문자 이전 버튼")]);
+    await page.waitForTimeout(300);
+    const locked = await read("문자 갱신 중");
+    await page.evaluate(() => { Entry.stage.inputField.value("submitted after prev"); Entry.dispatchEvent("canvasInputComplete"); });
+    await waitValue("문자 입력 열림", "");
+    await waitValue("문자 갱신 중", "", 20000);
+    await page.waitForTimeout(400);
+    const stored = (await rows("문자 본문")).includes("submitted after prev");
+    const status = await read("문자 안내");
+    record("M3d Tap 이전 while composing, then submit", stored || String(status) !== "",
+      `lockDuringSubmit=${JSON.stringify(String(locked))} stored=${stored} feedback=${JSON.stringify(String(status))}`);
+  });
+
+  await messageCase("M3c How long a scan holds the lock", async () => {
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    const size = (await lengths(messageColumns))[0];
+    const t0 = Date.now();
+    await burst([click("mesg", "문자 이전 버튼")]);
+    await page.waitForFunction((id) => String(Entry.variableContainer.getVariable(id).getValue()) === "1",
+      variable("문자 갱신 중"), { timeout: 2000, polling: 5 }).catch(() => {});
+    await waitValue("문자 갱신 중", "", 20000);
+    record("M3c How long a scan holds the lock (informational)", true,
+      `${Date.now() - t0} ms for one 이전 scan over ${size} rows`);
+  });
+
+  await messageCase("M4 Pending arrivals survive leaving and re-entering mesg", async () => {
+    const next = Number(await read("문자 다음 ID"));
+    await write("문자 갱신 중", "1");
+    await burst([["signal", arrival]]); await page.waitForTimeout(40); await burst([["signal", arrival]]);
+    await page.waitForTimeout(200);
+    const pendingHeld = Number(await read("문자 도착 대기"));
+    await scene("home");
+    await settle();
+    const pendingAway = Number(await read("문자 도착 대기"));
+    await burst([["signal", arrival]]);
+    await settle();
+    const pendingAfterAwaySignal = Number(await read("문자 도착 대기"));
+    await scene("mesg");
+    await waitValue("문자 도착 대기", 0);
+    await waitNext(next + pendingAfterAwaySignal, 5000);
+    const processed = Number(await read("문자 다음 ID")) - next;
+    const lens = await lengths(messageColumns);
+    record("M4 Pending arrivals survive leaving and re-entering mesg",
+      processed === 2 && aligned(lens),
+      `queued in mesg=2 (sampled pending ${pendingHeld}); pending while away=${pendingAway}; a signal raised outside mesg added ${pendingAfterAwaySignal - pendingAway} (Entry delivers only to the current scene); stored on return=${processed}`);
+  });
+
+  await messageCase("M5 Delete during an arrival burst keeps columns aligned", async () => {
+    await burst([click("mesg", "문자 상대 1")]);
+    await waitValue("문자 갱신 중", "");
+    await burst([click("mesg", "문자 삭제 버튼"), ["signal", arrival], ["signal", arrival], click("mesg", "문자 이전 버튼")]);
+    await waitValue("문자 도착 대기", 0);
+    await waitValue("문자 갱신 중", "");
+    await settle();
+    const lens = await lengths(messageColumns);
+    const row = Number(await read("문자 표시 행"));
+    const peer = await read("문자 선택 상대");
+    const owner = row > 0 ? (await rows("문자 상대"))[row - 1] : "";
+    record("M5 Delete during an arrival burst keeps columns aligned",
+      aligned(lens) && await idsOk() && (row === 0 || owner === peer),
+      `rows=${lens.join("/")} shownRow=${row} rowOwnedBySelected=${row === 0 || owner === peer}`);
+    await burst([click("mesg", "문자 닫기 버튼")]);
+  });
+
+  // ---------- VFS extras ----------
+  if (only.includes("V")) {
+  async function command(line) {
+    await page.evaluate(({ id, line, signal, done }) => {
+      Entry.variableContainer.getVariable(done).setValue(0);
+      Entry.variableContainer.getVariable(id).setValue(line);
+      Entry.engine.raiseMessage(signal);
+    }, { id: variable("셸 입력줄"), line, signal, done });
+    await waitValue("Synthetic edge done", 1, 10000);
+    await page.waitForTimeout(120);
+  }
+  const fs = async () => {
+    const [p, k, c] = await Promise.all(["셸 FS 경로", "셸 FS 종류", "셸 FS 내용"].map(rows));
+    return { p, k, c, aligned: p.length === k.length && p.length === c.length };
+  };
+  await scene("shell");
+  await waitValue("셸 활성화", 1);
+  // Let the shell scene's own start threads finish before injecting a line.
+  await settle(1500);
+  const probe = (process.env.EDGE_PROBE ?? "").split(";").filter(Boolean);
+  for (const line of probe) {
+    await command(line);
+    console.log(`  probe ${line} -> cwd=${await read("셸 현재 경로")} tail=${JSON.stringify((await rows("셸 FS 경로")).slice(-2))} res=${JSON.stringify(String(await read("셸 결과")).slice(-40))}`);
+  }
+  for (const line of ["cd /tmp", "mkdir edge", "cd edge", "touch note", "write note abc"]) {
+    await command(line);
+    if (process.env.EDGE_DEBUG) console.log(`  ${line} -> cwd=${await read("셸 현재 경로")} tail=${JSON.stringify((await rows("셸 FS 경로")).slice(-3))} out=${JSON.stringify(String(await read("셸 결과") ?? "").slice(-60))}`);
+  }
+  {
+    const base = await fs();
+    await command("cd note");
+    const afterFile = await read("셸 현재 경로");
+    await command("cd note/");
+    const afterSlash = await read("셸 현재 경로");
+    await command("cd note/.");
+    const afterDot = await read("셸 현재 경로");
+    await command("cd note/..");
+    const afterParent = await read("셸 현재 경로");
+    record("V1 A file is never entered as a directory", [afterFile, afterSlash, afterDot].every((p) => p === "/tmp/edge"),
+      `cd note=${afterFile}; note/=${afterSlash}; note/.=${afterDot}; note/..=${afterParent}`);
+    await command("cd /tmp/edge");
+    await command("touch note/child");
+    await command("mkdir note/sub");
+    const after = await fs();
+    record("V2 No child is created under a file", after.aligned && after.p.length === base.p.length &&
+      !after.p.some((p) => p.startsWith("/tmp/edge/note/")), `entries ${base.p.length}->${after.p.length} aligned=${after.aligned}`);
+  }
+  {
+    const base = await fs();
+    await command("mkdir edge2");
+    await command("mkdir edge2");
+    await command("mkdir ./edge2/");
+    const after = await fs();
+    const count = after.p.filter((p) => p === "/tmp/edge/edge2").length;
+    record("V3 Repeated mkdir does not duplicate entries", count === 1 && after.aligned,
+      `entries ${base.p.length}->${after.p.length}; edge2 rows=${count}`);
+  }
+  {
+    await command("touch a b");
+    const spaced = await fs();
+    const names = spaced.p.filter((p) => p.startsWith("/tmp/edge/a"));
+    record("V4 Name with a space (informational)", spaced.aligned,
+      `created ${JSON.stringify(names.map((p) => p.slice("/tmp/edge/".length)))} aligned=${spaced.aligned}`);
+  }
+  {
+    const base = await fs();
+    for (const line of ["rm missing", "cat missing", "write missing/x y", "append /tmp/edge/missing/x y",
+      "rm .", "rm ..", "cd ''", "cd ////", "touch .", "mkdir .."]) await command(line);
+    const after = await fs();
+    const cwd = await read("셸 현재 경로");
+    record("V5 Invalid operands leave the tree unchanged", after.aligned &&
+      JSON.stringify(after.p) === JSON.stringify(base.p), `entries ${base.p.length}->${after.p.length} cwd=${cwd}`);
+  }
+  {
+    await command("cd /tmp/edge");
+    const before = await fs();
+    const index = before.p.indexOf("/tmp/edge/note");
+    await command("append ./note def");
+    await command("write /tmp/edge/./note xyz");
+    await command("append ../edge/note !");
+    const after = await fs();
+    record("V6 write/append through ./, absolute and ../ keep the row in place",
+      after.p.indexOf("/tmp/edge/note") === index && after.c[index] === "xyz!" && after.aligned,
+      `row ${index}->${after.p.indexOf("/tmp/edge/note")} contentOk=${after.c[index] === "xyz!"}`);
+  }
+
+  }
+  // ---------- Boot ----------
+  if (only.includes("B")) {
+    const listIds = project.variables.filter((v) => v.variableType === "list").map((v) => v.id);
+    const total = () => page.evaluate((ids) =>
+      ids.reduce((sum, id) => sum + (Entry.variableContainer.getList(id)?.getArray().length ?? 0), 0), listIds);
+    const counts = [];
+    const destinations = [];
+    for (let trial = 0; trial < 3; trial++) {
+      await page.evaluate((id) => {
+        Entry.scene.selectScene(Entry.scene.getSceneById(id));
+        Entry.engine.fireEvent("start");
+      }, sceneId("boot"));
+      await page.waitForFunction((boot) => Entry.scene.selectedScene.id !== boot, sceneId("boot"), { timeout: 60000 });
+      destinations.push(await page.evaluate(() => Entry.scene.selectedScene.name));
+      await settle(1500);
+      counts.push(await total());
+    }
+    const comm = await lengths([...phoneColumns, ...messageColumns]);
+    record("B1 Completed boots do not grow any list", counts.every((c) => c === counts[0]),
+      `total list rows per completed boot=${counts.join(",")} reached=${destinations.join(",")}`);
+    record("B2 Fresh boot resets communication histories",
+      comm.slice(0, 4).every((n) => n === 0) && comm.slice(4).every((n) => n === 1),
+      `phone=${comm.slice(0, 4).join("/")} messages=${comm.slice(4).join("/")}`);
+  }
+
+  record("R1 No Entry runtime errors", runtimeErrors.length === 0,
+    `${runtimeErrors.length} event(s)${runtimeErrors.length ? ": " + runtimeErrors.slice(0, 3).join(" | ") : ""}`);
+} finally {
+  await browser.close();
+  await server.close();
+}
+const failed = results.filter((r) => !r.ok);
+console.log(`${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exitCode = 1;

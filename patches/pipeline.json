@@ -55,7 +55,8 @@
       "patches": [
         "phone-state",
         "phone-ui",
-        "phone-logic"
+        "phone-logic",
+        "phone-back-after-finish"
       ],
       "requires": [
         "communications"
@@ -69,7 +70,8 @@
       "patches": [
         "messages-state",
         "messages-ui",
-        "messages-logic"
+        "messages-logic",
+        "messages-submit-waits-for-lock"
       ],
       "requires": [
         "communications"

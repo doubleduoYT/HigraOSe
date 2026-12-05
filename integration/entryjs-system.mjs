@@ -96,6 +96,9 @@ try {
   const missing = process.env.HIGRA_EXPECT_BASELINE === "1";
   await scene("shell");
   await expect("셸 활성화", 1);
+  // The shell scene's own start threads share the shell function's globals; a line
+  // injected before they finish can resolve against stale state (observed flake).
+  await page.waitForTimeout(1500);
   await command("cd /tmp");
   assert.equal(await read("셸 현재 경로"), "/tmp");
   await command("mkdir phase3");
@@ -155,6 +158,8 @@ try {
     console.log("Absolute paths, root clamp, missing intermediates and home passed");
     await command("lock", "lock");
     await scene("shell");
+    await expect("셸 활성화", 1);
+    await page.waitForTimeout(1500);
     await command("open home", "home");
     await scene("HGAI3");
     const button = project.objects.find((o) =>
