@@ -76,11 +76,20 @@ def initial_lists(catalog):
     }
 
 
-def check_session_state(project, catalog, *, phase3=False):
+# Follow-up scope (240/340, after User Test 2): two more local session scalars.
+FOLLOWUP_SCALARS = {
+    "전화 음악 자체 조작": 0,
+    "문자 누락 수": 0,
+}
+
+
+def check_session_state(project, catalog, *, phase3=False, followup=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
+    The follow-up scope implies the Phase 3 scope.
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
+    phase3 = phase3 or followup
     lists = initial_lists(catalog)
     scalars = dict(INITIAL_SCALARS)
     if phase3:
@@ -91,6 +100,8 @@ def check_session_state(project, catalog, *, phase3=False):
             "셸 경로 조각": "",
             "셸 경로 무효": 0,
         })
+    if followup:
+        scalars.update(FOLLOWUP_SCALARS)
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
@@ -99,6 +110,8 @@ def check_session_state(project, catalog, *, phase3=False):
         name = item.get("name", "")
         if name.startswith(("전화 ", "문자 ", "통신 ")):
             require(name in known, "unreviewed communication state")
+        if phase3 and name.startswith("셸 경로"):
+            require(name in known, "unreviewed shell path scratch state")
         if name in known:
             require(name not in records, "duplicate session-state record")
             records[name] = item
@@ -121,7 +134,31 @@ def check_session_state(project, catalog, *, phase3=False):
                     "list contains non-seed content")
 
 
-def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
+VFS_FIELDS = ("셸 FS 경로", "셸 FS 종류", "셸 FS 내용")
+
+
+def vfs_columns(project):
+    """Exactly one list record per VFS field, or VerificationError."""
+    columns = {}
+    for item in project["variables"]:
+        name = item.get("name")
+        if name in VFS_FIELDS:
+            require(name not in columns, "duplicate VFS record")
+            require(item.get("variableType") == "list" and isinstance(item.get("array"), list),
+                    "VFS record is not a list")
+            columns[name] = item["array"]
+    require(set(columns) == set(VFS_FIELDS), "VFS record missing")
+    return columns
+
+
+def check_fresh_vfs(before, after):
+    original, built = vfs_columns(before), vfs_columns(after)
+    require(built == original and len({len(column) for column in built.values()}) == 1,
+            "fresh VFS columns are changed or misaligned")
+
+
+def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False):
+    phase3 = phase3 or followup
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
     require(ent_privacy.sha256_file(baseline) == pipeline["baseline"]["sha256"],
             "baseline SHA-256 mismatch")
@@ -173,14 +210,9 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False):
     require(built["content"][ringtone["file"]] == ringtone["sha256"],
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
-    check_session_state(after, catalog, phase3=phase3)
+    check_session_state(after, catalog, phase3=phase3, followup=followup)
     if phase3:
-        fields = {"셸 FS 경로", "셸 FS 종류", "셸 FS 내용"}
-        original_vfs = {item["name"]: item["array"] for item in before["variables"] if item["name"] in fields}
-        built_vfs = {item["name"]: item["array"] for item in after["variables"] if item["name"] in fields}
-        require(built_vfs.keys() == fields and built_vfs == original_vfs and
-                len({len(column) for column in built_vfs.values()}) == 1,
-                "fresh VFS columns are changed or misaligned")
+        check_fresh_vfs(before, after)
         # Boot scratch list is retained for compatibility, but no session growth
         # should be carried into a newly generated candidate.
         original_scratch = [v for v in before["variables"] if v["id"] == "0scv"]
@@ -196,9 +228,12 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--expected-sha256", help="Pin the exact reviewed candidate for delivery")
     parser.add_argument("--phase3", action="store_true", help="Accept the reviewed Phase 3 scope")
+    parser.add_argument("--followup", action="store_true",
+                        help="Accept the post-User-Test-2 follow-up scope (implies --phase3)")
     args = parser.parse_args()
     try:
-        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3)
+        verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3,
+               followup=args.followup)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):

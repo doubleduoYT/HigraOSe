@@ -56,7 +56,8 @@
         "phone-state",
         "phone-ui",
         "phone-logic",
-        "phone-back-after-finish"
+        "phone-back-after-finish",
+        "phone-music-last-action"
       ],
       "requires": [
         "communications"
@@ -71,7 +72,8 @@
         "messages-state",
         "messages-ui",
         "messages-logic",
-        "messages-submit-waits-for-lock"
+        "messages-submit-waits-for-lock",
+        "messages-overflow-notice"
       ],
       "requires": [
         "communications"
