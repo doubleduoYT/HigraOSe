@@ -127,3 +127,21 @@ User Test 1(`fc96b183…3cfc`)과 User Test 2(`a84cdd35…de03`)는 그대로 �
 - 모바일 입력창으로 명령을 내면, 그 전에 키보드로 치던 줄은 모바일 명령으로 바뀌어(화면에는 친 글자가 남아).
 - 단독 숫자 `0`이 전송되지 않는 문제는 그대로야. Entry 4.0.22는 빈 제출을 받지 않지만, `setInputValue`는 빈 값을 0으로 바꿔. 공식 Offline에서 빈 제출이 `0`으로 들어오는지 확인 전이라 이 거르기는 남겨 뒀어(3.6b로 확인).
 - 230/330 패치는 별도로 유지했어. 실험용 HGAI 가속은 들어 있지 않아.
+
+## 별도 포인터 수정 후보
+
+- 브랜치 `codex/ut3-pointer-validation`의 별도 후보 SHA-256은
+  `5fbcd8fa1764ad7006efa0b90510876cb5ddb6b862534e8424a2c277c03d354b`야.
+  위의 UT3 고정 해시와 구분해. 빌드에는 같은 정리본과 벨소리를 사용해.
+- 투명한 글상자는 글자 획 사이에서 클릭을 받지 않을 수 있어. 전화 탭과
+  문자 목록·이동 버튼에 밝은 배경을 넣었어. 오브젝트 위치와 블록은 같아.
+- 풀어 둔 별도 후보를 대상으로 로컬 EntryJS를 실행해. `HIGRA_COMM_UI_POINTER=1`은
+  Chromium 마우스로 검증하고, `HIGRA_TOUCH=1`을 추가하면 390×844 터치로 검증해.
+
+```sh
+HIGRA_COMM_UI_POINTER=1 node integration/entryjs-smoke.mjs \
+  /path/to/pinned-tess /path/to/playwright/index.mjs /path/to/chromium /private/unpacked-candidate
+```
+
+버튼에는 캔버스 좌표로 클릭·탭을 보내고, 앱 장면 진입과 합성 메시지 제출은
+하네스에서 처리해. 공식 Entry Offline과 모바일 실기기는 별도로 검증해야 해.
