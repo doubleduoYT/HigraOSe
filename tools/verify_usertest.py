@@ -110,6 +110,8 @@ def check_session_state(project, catalog, *, phase3=False, followup=False):
         name = item.get("name", "")
         if name.startswith(("전화 ", "문자 ", "통신 ")):
             require(name in known, "unreviewed communication state")
+        if phase3 and name.startswith("셸 경로"):
+            require(name in known, "unreviewed shell path scratch state")
         if name in known:
             require(name not in records, "duplicate session-state record")
             records[name] = item
@@ -130,6 +132,29 @@ def check_session_state(project, catalog, *, phase3=False, followup=False):
             require(isinstance(row, dict) and set(row) == {"data"}
                     and type(row["data"]) is type(expected) and row["data"] == expected,
                     "list contains non-seed content")
+
+
+VFS_FIELDS = ("셸 FS 경로", "셸 FS 종류", "셸 FS 내용")
+
+
+def vfs_columns(project):
+    """Exactly one list record per VFS field, or VerificationError."""
+    columns = {}
+    for item in project["variables"]:
+        name = item.get("name")
+        if name in VFS_FIELDS:
+            require(name not in columns, "duplicate VFS record")
+            require(item.get("variableType") == "list" and isinstance(item.get("array"), list),
+                    "VFS record is not a list")
+            columns[name] = item["array"]
+    require(set(columns) == set(VFS_FIELDS), "VFS record missing")
+    return columns
+
+
+def check_fresh_vfs(before, after):
+    original, built = vfs_columns(before), vfs_columns(after)
+    require(built == original and len({len(column) for column in built.values()}) == 1,
+            "fresh VFS columns are changed or misaligned")
 
 
 def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False):
@@ -187,12 +212,7 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
     check_session_state(after, catalog, phase3=phase3, followup=followup)
     if phase3:
-        fields = {"셸 FS 경로", "셸 FS 종류", "셸 FS 내용"}
-        original_vfs = {item["name"]: item["array"] for item in before["variables"] if item["name"] in fields}
-        built_vfs = {item["name"]: item["array"] for item in after["variables"] if item["name"] in fields}
-        require(built_vfs.keys() == fields and built_vfs == original_vfs and
-                len({len(column) for column in built_vfs.values()}) == 1,
-                "fresh VFS columns are changed or misaligned")
+        check_fresh_vfs(before, after)
         # Boot scratch list is retained for compatibility, but no session growth
         # should be carried into a newly generated candidate.
         original_scratch = [v for v in before["variables"] if v["id"] == "0scv"]

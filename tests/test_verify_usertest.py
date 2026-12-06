@@ -167,6 +167,72 @@ class CleanStateTests(unittest.TestCase):
         with self.assertRaises(verifier.VerificationError):
             verifier.check_session_state(project, CATALOG, followup=True)
 
+    def phase3_project(self):
+        project = fixture()
+        for name, value in (("문자 도착 대기", 0), ("셸 경로 원문", ""),
+                            ("셸 경로 위치", 0), ("셸 경로 조각", ""), ("셸 경로 무효", 0)):
+            project["variables"].append({
+                "name": name, "value": value, "variableType": "variable",
+                "isCloud": False, "isRealTime": False,
+            })
+        return project
+
+    def test_unknown_shell_path_scratch_rejected(self):
+        project = self.phase3_project()
+        verifier.check_session_state(project, CATALOG, phase3=True)
+        project["variables"].append({"name": "셸 경로 임시", "value": "", "variableType": "variable",
+                                     "isCloud": False, "isRealTime": False})
+        with self.assertRaisesRegex(verifier.VerificationError, "unreviewed shell path"):
+            verifier.check_session_state(project, CATALOG, phase3=True)
+
+    def test_duplicate_shell_path_scratch_rejected(self):
+        project = self.phase3_project()
+        project["variables"].append(dict(record(project, "셸 경로 위치")))
+        with self.assertRaisesRegex(verifier.VerificationError, "duplicate"):
+            verifier.check_session_state(project, CATALOG, phase3=True)
+
+
+def vfs_project(rows=(("/", "d", ""), ("/home", "d", ""))):
+    return {"variables": [
+        {"name": name, "variableType": "list", "array": [{"data": row[i]} for row in rows]}
+        for i, name in enumerate(verifier.VFS_FIELDS)
+    ]}
+
+
+class FreshVfsTests(unittest.TestCase):
+    def test_identical(self):
+        verifier.check_fresh_vfs(vfs_project(), vfs_project())
+
+    def test_duplicate_record_rejected(self):
+        after = vfs_project()
+        after["variables"].append(copy.deepcopy(after["variables"][0]))
+        with self.assertRaisesRegex(verifier.VerificationError, "duplicate VFS"):
+            verifier.check_fresh_vfs(vfs_project(), after)
+        # A duplicate in the baseline is not silently collapsed either.
+        with self.assertRaisesRegex(verifier.VerificationError, "duplicate VFS"):
+            verifier.check_fresh_vfs(after, vfs_project())
+
+    def test_scalar_record_rejected(self):
+        after = vfs_project()
+        after["variables"][1] = {"name": verifier.VFS_FIELDS[1], "variableType": "variable", "value": ""}
+        with self.assertRaisesRegex(verifier.VerificationError, "not a list"):
+            verifier.check_fresh_vfs(vfs_project(), after)
+
+    def test_missing_record_rejected(self):
+        after = vfs_project()
+        del after["variables"][2]
+        with self.assertRaisesRegex(verifier.VerificationError, "missing"):
+            verifier.check_fresh_vfs(vfs_project(), after)
+
+    def test_changed_or_misaligned_rejected(self):
+        changed = vfs_project((("/", "d", ""), ("/tmp", "d", "")))
+        with self.assertRaisesRegex(verifier.VerificationError, "changed or misaligned"):
+            verifier.check_fresh_vfs(vfs_project(), changed)
+        misaligned = vfs_project()
+        misaligned["variables"][0]["array"].append({"data": "/x"})
+        with self.assertRaisesRegex(verifier.VerificationError, "changed or misaligned"):
+            verifier.check_fresh_vfs(misaligned, misaligned)
+
 
 if __name__ == "__main__":
     unittest.main()
