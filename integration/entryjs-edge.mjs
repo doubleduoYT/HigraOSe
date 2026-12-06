@@ -1189,6 +1189,157 @@ try {
         } catch (error) { record(label7, false, `exception ${String(error).slice(0, 160)}`, kind7); }
         finally { await page.evaluate(() => { Entry.Utils.getDeviceType = window.__device; }); }
       }
+
+      // K8–K11 (#44 review): 420 print lock, 430 key queue and 440 command lock together.
+      // Lock order is always command lock → print lock (nothing that holds the print lock waits
+      // for the command lock), so a cycle should be impossible; these cases check liveness,
+      // order and recovery at runtime. Normative only with 440 built in.
+      const cmdId = project.variables.find((v) => v.name === "셸 명령 잠금")?.id;
+      if (cmdId) {
+        await page.evaluate((id) => {
+          const lock = Entry.variableContainer.getVariable(id);
+          if (!lock.__probe) {
+            const set = lock.setValue.bind(lock);
+            window.__cmdProbe = { acquires: 0, double: 0 };
+            lock.setValue = (value) => {
+              if (String(value) === "1") {
+                window.__cmdProbe.acquires += 1;
+                if (String(lock.getValue()) === "1") window.__cmdProbe.double += 1;
+              }
+              return set(value);
+            };
+            lock.__probe = true;
+          }
+        }, cmdId);
+        const cmdProbe = () => page.evaluate(() => ({ ...window.__cmdProbe }));
+        const resetAll = () => page.evaluate(() => {
+          window.__cmdProbe.acquires = 0; window.__cmdProbe.double = 0;
+          window.__lockProbe.acquires = 0; window.__lockProbe.double = 0;
+        });
+        const askOpen = () => page.evaluate(() => Boolean(Entry.stage.inputField && !Entry.stage.inputField._isHidden));
+        const waitBox = () => page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden, null, { timeout: 8000 });
+        const answer = (text) => page.evaluate((text) => { Entry.stage.inputField.value(text); Entry.dispatchEvent("canvasInputComplete"); }, text);
+        const tap = () => burst([["when_object_click", object("shell", "screen")]]);
+        // Native key events straight into Entry (letters, digits, space, Enter), in one JS task.
+        const keysJs = (text) => { for (const ch of text) {
+          const code = ch === "\n" ? 13 : ch === " " ? 32 : ch.toUpperCase().charCodeAt(0);
+          Entry.container.mapEntityIncludeCloneOnScene(Entry.engine.raiseKeyEvent, ["keyPress", code]); } };
+        const keys = (text) => page.evaluate(`(${keysJs.toString()})(${JSON.stringify(text)})`);
+        const history = async (n) => (await rows("셸 명령 기록")).slice(-n);
+        const dirs = async () => (await rows("셸 FS 경로"));
+        const has = (list, name) => list.some((x) => x.endsWith(`/${name}`));
+        const state = async () => ({ cmd: String(await read("셸 명령 잠금")), out: String(await read("셸 출력 잠금")),
+          gate: String(await read("셸 모바일 입력 열림")), queue: (await rows("셸 키 대기열")).length,
+          dropped: String(await read("셸 키 누락 수")), line: String(await read("셸 입력줄")) });
+        const free = (st) => st.cmd === "0" && st.out === "0" && st.gate === "" && st.queue === 0 && st.dropped === "0" && st.line === "";
+        const visitShell = async () => {
+          await scene("home"); await settle(300); await scene("shell");
+          await waitValue("셸 활성화", 0, 2000).catch(() => {}); await waitValue("셸 활성화", 1);
+        };
+        const idle = async (ms = 25000) => {
+          // Prompt back and every lock free; a deadlock shows up as a timeout here.
+          const end = Date.now() + ms;
+          let ready = false;
+          while (Date.now() < end) {
+            await shellReady(Math.max(1000, end - Date.now())).catch(() => {});
+            const st = await state();
+            if (st.cmd === "0" && st.out === "0" && st.queue === 0) { ready = true; break; }
+            await page.waitForTimeout(100);
+          }
+          return ready;
+        };
+        await page.evaluate(() => { window.__device = Entry.Utils.getDeviceType; Entry.Utils.getDeviceType = () => "mobile"; });
+        try {
+          const label8 = "K8 Keys typed while a mobile command runs wait in the queue and run after it, in order";
+          if (!(await engineStopped(label8))) try {
+            const errors0 = runtimeErrors.length;
+            await visitShell(); await idle(); await resetAll();
+            await tap(); await waitBox(); await answer("help");
+            await page.waitForFunction((id) => String(Entry.variableContainer.getVariable(id).getValue()) === "1", cmdId, { timeout: 5000 });
+            await keys("mkdir keightk\n");
+            await ticks(3);
+            const heldWhileTyping = String(await read("셸 명령 잠금")) === "1" && (await rows("셸 키 대기열")).length > 0;
+            const live = await idle();
+            const hist = await history(2), st = await state(), cp = await cmdProbe(), op = await probe();
+            const ok = live && heldWhileTyping && hist[0] === "help" && hist[1] === "mkdir keightk" && has(await dirs(), "keightk")
+              && free(st) && cp.double === 0 && op.double === 0 && runtimeErrors.length === errors0;
+            record(label8, ok, `live=${live} queuedWhileHeld=${heldWhileTyping} history=${JSON.stringify(hist)} state=${JSON.stringify(st)} cmdDouble=${cp.double} printDouble=${op.double}`);
+          } catch (error) { record(label8, false, `exception ${String(error).slice(0, 160)}`); }
+
+          const label9 = "K9 Leaving the shell while a mobile command holds the command lock, three times, then both inputs work";
+          if (!(await engineStopped(label9))) try {
+            const errors0 = runtimeErrors.length;
+            const atExit = [], afterEntry = [];
+            for (let i = 0; i < 3; i += 1) {
+              await visitShell(); await idle(); await resetAll();
+              await tap(); await waitBox(); await answer("help");
+              await page.waitForTimeout(60 + 200 * i);           // leave at a different point each time
+              atExit.push(`${await read("셸 명령 잠금")}${await read("셸 출력 잠금")}`);
+              await scene("home"); await settle(300);
+              await scene("shell");
+              await waitValue("셸 활성화", 0, 2000).catch(() => {});
+              await waitValue("셸 활성화", 1);
+              const st = await state();
+              afterEntry.push(`${st.cmd}${st.gate === "" ? "g" : "G"}${st.queue}`);
+            }
+            const live1 = await idle();
+            await keys("mkdir kninek\n");
+            const live2 = await idle();
+            await tap(); await waitBox(); await answer("mkdir kninem");
+            const live3 = await idle();
+            const d = await dirs(), st = await state(), cp = await cmdProbe(), op = await probe();
+            const ok = live1 && live2 && live3 && has(d, "kninek") && has(d, "kninem") && free(st)
+              && afterEntry.every((x) => x.startsWith("0g0")) && cp.double === 0 && op.double === 0 && runtimeErrors.length === errors0;
+            record(label9, ok, `locksAtExit(cmd,print)=${atExit.join(",")} afterReentry(cmd,gate,queue)=${afterEntry.join(",")} keyboardAfter=${has(d, "kninek")} mobileAfter=${has(d, "kninem")} state=${JSON.stringify(st)} cmdDouble=${cp.double}`);
+          } catch (error) { record(label9, false, `exception ${String(error).slice(0, 160)}`); }
+
+          const label10 = "K10 Consecutive mobile inputs: one box at a time, every command runs in order";
+          if (!(await engineStopped(label10))) try {
+            const errors0 = runtimeErrors.length;
+            await visitShell(); await idle(); await resetAll();
+            const extraBox = [];
+            for (let i = 1; i <= 4; i += 1) {
+              await page.waitForFunction((id) => String(Entry.variableContainer.getVariable(id).getValue()) === "", variable("셸 모바일 입력 열림"), { timeout: 25000 });
+              await tap(); await waitBox(); await answer(`mkdir ktenm${i}`);
+              await ticks(2);
+              await tap(); await tap();                          // taps while the command runs
+              await ticks(3);
+              extraBox.push(await askOpen());
+            }
+            const live = await idle();
+            const hist = await history(4), st = await state(), cp = await cmdProbe(), op = await probe();
+            const want = [1, 2, 3, 4].map((i) => `mkdir ktenm${i}`);
+            const ok = live && JSON.stringify(hist) === JSON.stringify(want) && extraBox.every((x) => !x)
+              && free(st) && cp.double === 0 && op.double === 0 && runtimeErrors.length === errors0;
+            record(label10, ok, `live=${live} history=${JSON.stringify(hist)} boxOpenedByTapsDuringCommand=${extraBox.filter(Boolean).length} state=${JSON.stringify(st)} cmdDouble=${cp.double}`);
+          } catch (error) { record(label10, false, `exception ${String(error).slice(0, 160)}`); }
+
+          // A keyboard line typed before the tap is replaced by the mobile answer (known limitation,
+          // reported as partialKept); the mobile command and keys typed after Enter must still run.
+          const label11 = "K11 Keyboard Enter and mobile submit in the same tick, five offsets: no deadlock, mobile and later keyboard commands run";
+          if (!(await engineStopped(label11))) try {
+            const errors0 = runtimeErrors.length;
+            await visitShell(); await idle(); await resetAll();
+            const runs = [];
+            for (let i = 0; i < 5; i += 1) {
+              await idle();
+              await keys(`mkdir kelk${i}`);                     // partial keyboard line, not yet entered
+              await ticks(4);
+              await tap(); await waitBox();
+              // Same JavaScript task: mobile answer completes and Enter (+ more keys) arrive together.
+              await page.evaluate(`(() => { Entry.stage.inputField.value("mkdir kelm${i}"); Entry.dispatchEvent("canvasInputComplete");
+                (${keysJs.toString()})(${JSON.stringify(i % 2 ? "\n" : "\nmkdir kelx" + i + "\n")}); })()`);
+              const live = await idle();
+              const d = await dirs();
+              runs.push({ live, m: has(d, `kelm${i}`), x: i % 2 ? null : has(d, `kelx${i}`), partial: has(d, `kelk${i}`) });
+            }
+            const st = await state(), cp = await cmdProbe(), op = await probe();
+            const ok = runs.every((r) => r.live && r.m && r.x !== false) && free(st) && cp.double === 0 && op.double === 0
+              && runtimeErrors.length === errors0;
+            record(label11, ok, `partialKept=${runs.filter((r) => r.partial).length}/5 runs=${JSON.stringify(runs)} state=${JSON.stringify(st)} cmdAcquires=${cp.acquires} cmdDouble=${cp.double} printDouble=${op.double}`);
+          } catch (error) { record(label11, false, `exception ${String(error).slice(0, 160)}`); }
+        } finally { await page.evaluate(() => { Entry.Utils.getDeviceType = window.__device; }); }
+      }
     }
   }
 

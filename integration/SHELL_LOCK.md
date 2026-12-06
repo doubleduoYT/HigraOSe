@@ -111,6 +111,26 @@ overwrite `셸 모바일 대답`. Scene start and boot reset it. The overlap in 
 deterministic by tapping in the same JavaScript task in which `셸 명령` becomes `help` while
 the print lock is 1.
 
+### 420 + 430 + 440 together (K8–K11) ✅ local EntryJS 4.0.22
+
+Lock order is always command lock (440) → print lock (420): the keyboard handler and the mobile
+handlers take the command lock first and print while holding it; the banner and every other
+printer take only the print lock; nothing that holds the print lock waits for the command lock
+or for a key. The key queue consumer (430) waits only for the keyboard handler, which holds
+nothing while it waits for the command lock. So the wait-for graph has no cycle. The harness
+also counts double acquires of both locks (setValue probe) and treats a missing prompt or a
+lock still taken after 25 s as a deadlock.
+
+| Case | Result |
+|---|---|
+| K8 keys typed while a mobile `help` holds the command lock | queued while held; history `help` then `mkdir …`; all locks free, queue empty, 0 dropped |
+| K9 leave the shell while a mobile command holds the command lock (×3, at 60/260/460 ms) | both locks were 1 at exit, 0 after re-entry, gate free, queue empty; a keyboard and a mobile command both run afterwards |
+| K10 four mobile commands in a row, with two extra taps during each | one box at a time (0 extra boxes); history in submission order |
+| K11 keyboard Enter and mobile submit in the same JS task, five offsets | no deadlock; the mobile command and keys typed after Enter always run; a keyboard line typed *before* the tap is replaced by the mobile answer (0/5 kept, known limitation) |
+
+Double acquires: 0 for both locks in all cases. Native key events are raised with
+`Entry.engine.raiseKeyEvent` in the same JavaScript task as the input-box completion.
+
 ### Still open 🧪
 
 - Real touch input, a hardware keyboard on a tablet and official Entry Offline.
