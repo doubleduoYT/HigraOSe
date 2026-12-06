@@ -10,3 +10,5 @@ The phone pauses music only if music was playing. Termination clears its own rin
 Usage: pass the pinned Tess directory, Playwright module path, Chromium executable and unpacked candidate to `entryjs-system.mjs` and `entryjs-smoke.mjs`. Tess is used as an EntryJS local player. `HIGRA_EXPECT_BASELINE=1` measures the User Test 1 VFS and boot defects. `HIGRA_PHASE3=1 HIGRA_REAL_TIMEOUT=1 HIGRA_TOUCH=1` enables music assertions, the full call timeout and the mobile touch exercise, respectively. The VFS test uses a synthetic event to invoke the real Entry shell function.
 
 A browser heap observation is not a memory-leak diagnosis. The candidate leaves other static findings in place, including write-only power/shell state, unused signals, and detached HGAI code. The audit tracks them without deleting behavior. Official Entry Offline import, save/reopen, IME, audio listening and functional HGAI output remain device/manual checks unless separately verified.
+
+Independent edge cases, their results on this candidate and the additive 230/330 fixes are in [EDGE.md](EDGE.md).

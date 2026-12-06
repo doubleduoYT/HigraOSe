@@ -198,6 +198,43 @@ class RealArchiveTest(unittest.TestCase):
             self.assertEqual(ent_inspect.analyze(after)["summary"]["blocks"], 17691 - 6 + 3)
             self.assertEqual([f for f in ent_inspect.analyze(after)["findings"] if f["severity"] == "error"], [])
 
+    def test_phase3_edge_fix_patches(self):
+        """230/330: Back waits for an in-progress finish; compose waits for the message lock (static)."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "pipe"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                ent_sanitize.sanitize(self.baseline, POLICY, clean)
+                ringtone = Path(tmp) / "ringtone.mp3"
+                with tarfile.open(self.dir / "HG-OS-2-Beta-v2.0.6.ent") as legacy:
+                    ringtone.write_bytes(legacy.extractfile("temp/b9/74/sound/b974b67cmlwc92ct0006a2c943544mdp.mp3").read())
+                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out), "--ringtone", str(ringtone)]), 0)
+            project = ent_inspect.load_project(out / "06-system.ent")
+            self.assertEqual([f for f in ent_inspect.analyze(project)["findings"] if f["severity"] == "error"], [])
+            scenes = {s["name"]: s["id"] for s in project["scenes"]}
+            names = {v["id"]: v["name"] for v in project["variables"]}
+
+            def thread_with(scene, name, kind):
+                obj = next(o for o in project["objects"] if o["scene"] == scenes[scene] and o["name"] == name)
+                return [t for t in json.loads(obj["script"]) if any(b["type"] == kind for b in t)]
+
+            back = thread_with("call", "backButton1", "start_scene")
+            self.assertEqual(len(back), 1)
+            kinds = [b["type"] for b in back[0]]
+            jump = kinds.index("start_scene")
+            self.assertEqual(kinds[jump - 6:jump], ["wait_until_true", "_if", "_if", "_if", "set_variable", "message_cast_wait"])
+            wait = back[0][jump - 6]["params"][0]
+            self.assertEqual((names[wait["params"][0]["params"][0]], wait["params"][1], wait["params"][2]["params"][0]),
+                             ("전화 상태", "NOT_EQUAL", "finishing"))
+
+            compose = thread_with("mesg", "문자 작성 버튼", "_if")
+            self.assertEqual(len(compose), 1)
+            body = compose[0][1]["statements"][0]
+            self.assertEqual([b["type"] for b in body[3:7]], ["ask_and_wait", "set_variable", "wait_until_true", "_if"])
+            lock = body[5]["params"][0]
+            self.assertEqual((names[lock["params"][0]["params"][0]], lock["params"][1], lock["params"][2]["params"][0]),
+                             ("문자 갱신 중", "EQUAL", ""))
+
 
 if __name__ == "__main__":
     unittest.main()
