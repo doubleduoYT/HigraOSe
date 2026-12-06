@@ -620,6 +620,9 @@ try {
     else await messageCase("M7 Arrivals beyond the bound are counted and shown in the title", async () => {
       const title = object("mesg", "문자 제목");
       const text = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), title);
+      // Precondition: earlier cases may leave queued arrivals; they would shift the bound.
+      const pending0 = Number(await read("문자 도착 대기"));
+      await waitValue("문자 도착 대기", 0, 60000);
       const dropped0 = Number(await read("문자 누락 수"));
       const next = Number(await read("문자 다음 ID"));
       try {
@@ -647,7 +650,7 @@ try {
       const cleared = await text();
       record("M7 Arrivals beyond the bound are counted and shown in the title",
         shown === `문자 · 놓친 메시지 ${dropped0 + 5}건` && stored === 100 && aligned(lens) && cleared === "문자",
-        `stored=${stored}/105 title=${JSON.stringify(shown)} afterTap=${JSON.stringify(cleared)} rows=${lens.join("/")}`);
+        `stored=${stored}/105 title=${JSON.stringify(shown)} afterTap=${JSON.stringify(cleared)} rows=${lens.join("/")} pendingAtStart=${pending0}`);
     });
   }
 
@@ -666,6 +669,7 @@ try {
       await page.waitForTimeout(200);
     };
     await messageCase("M8a Pending bound: 99 and 100 are queued, the 101st is counted", async () => {
+      await waitValue("문자 도착 대기", 0, 60000);
       await burst([click("mesg", "문자 제목")]);
       await waitValue("문자 누락 수", 0);
       const seen = [];
@@ -687,6 +691,7 @@ try {
     });
     await messageCase("M8b Dismiss and an over-bound arrival in one frame keep the title consistent", async () => {
       let detail = "";
+      await waitValue("문자 도착 대기", 0, 60000);
       try {
         await arrive(100);
         const before = Number(await read("문자 누락 수"));
