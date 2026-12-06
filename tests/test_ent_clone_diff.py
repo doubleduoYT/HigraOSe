@@ -1,4 +1,5 @@
 """Synthetic tests for the read-only clone comparison tool; no project data."""
+import gzip
 import io
 import json
 from pathlib import Path
@@ -37,27 +38,55 @@ def project(objects):
             "objects": objects, "messages": [{"id": "msg1", "name": "음악 재생"}], "variables": []}
 
 
+def assets_for(objects):
+    """Synthetic archive digests: every temp/ resource has content (same bytes per name)."""
+    out = {}
+    for obj in objects:
+        for kind in ("pictures", "sounds"):
+            for res in obj["sprite"][kind]:
+                out[res["fileurl"]] = (cd._digest(res["name"]), 10)
+    return out
+
+
+def compare(objects, names=("MusicService",)):
+    return cd.compare(project(objects), names, assets=assets_for(objects))
+
+
+def write_ent(path, members):
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tf:
+        for name, kind, payload in members:
+            info = tarfile.TarInfo(name)
+            if kind == "link":
+                info.type, info.linkname = tarfile.LNKTYPE, payload
+                tf.addfile(info)
+            else:
+                info.size = len(payload)
+                tf.addfile(info, io.BytesIO(payload))
+    path.write_bytes(gzip.compress(raw.getvalue()))
+
+
 class CloneDiffTests(unittest.TestCase):
     def test_ids_coordinates_and_resource_ids_are_ignored(self):
-        report = cd.compare(project([service("A", "1"), service("B", "22")]))
+        report = compare([service("A", "1"), service("B", "22")])
         entry = report["objects"]["MusicService"]
         self.assertEqual((entry["clones"], len(entry["variants"])), (2, 1))
         self.assertTrue(report["all_identical"])
 
     def test_extra_thread_block_is_reported_by_type(self):
-        report = cd.compare(project([service("A", "1"), service("B", "2"), service("C", "3", extra=True)]))
+        report = compare([service("A", "1"), service("B", "2"), service("C", "3", extra=True)])
         entry = report["objects"]["MusicService"]
         self.assertEqual(len(entry["variants"]), 2)
         variant = entry["variants"][1]
         self.assertEqual((variant["scenes"], variant["differs_in"]), (["music"], ["script"]))
         changed = variant["script_diff"]["changed_threads"]
         self.assertEqual(len(changed), 1)
-        self.assertEqual(changed[0]["head"], "when_scene_start")
+        self.assertEqual(changed[0]["head"], {"type": "when_scene_start", "refs": []})
         self.assertIn("_if", changed[0]["changed_types"])
         self.assertFalse(report["all_identical"])
 
     def test_parameter_value_change_is_flagged_but_not_printed(self):
-        report = cd.compare(project([service("A", "1", text="secret-value-1"), service("B", "2", text="secret-value-2")]))
+        report = compare([service("A", "1", text="secret-value-1"), service("B", "2", text="secret-value-2")])
         variant = report["objects"]["MusicService"]["variants"][1]
         self.assertTrue(variant["script_diff"]["changed_threads"][0]["only_parameter_values_differ"])
         rendered = json.dumps(report, ensure_ascii=False) + cd.to_text(report)
@@ -67,38 +96,144 @@ class CloneDiffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.ent"
             data = b"same-bytes"
-            with tarfile.open(path, "w:gz") as tf:
-                info = tarfile.TarInfo("temp/s1.mp3")
-                info.size = len(data)
-                tf.addfile(info, io.BytesIO(data))
-                link = tarfile.TarInfo("temp/s2.mp3")
-                link.type = tarfile.LNKTYPE
-                link.linkname = "temp/s1.mp3"
-                tf.addfile(link)
-                other = tarfile.TarInfo("temp/s3.mp3")
-                other.size = 5
-                tf.addfile(other, io.BytesIO(b"other"))
+            write_ent(path, [("temp/s1.mp3", "file", data), ("temp/s2.mp3", "link", "temp/s1.mp3"),
+                             ("temp/s3.mp3", "file", b"other"), ("temp/project.json", "file", b"{}"),
+                             *[(f"temp/p{i}.png", "file", b"png") for i in (1, 2)]])
             assets = cd.asset_digests(path)
             self.assertEqual(assets["temp/s2.mp3"], (assets["temp/s1.mp3"][0], 0))
             same = cd.compare(project([service("A", "1", sound_url="temp/s1.mp3"),
-                                       service("B", "2", sound_url="temp/s2.mp3")]), assets=assets)
+                                       service("B", "2", sound_url="temp/s2.mp3")]), ("MusicService",), assets=assets)
             self.assertTrue(same["all_identical"])
             copies = same["objects"]["MusicService"]["asset_copies"]
-            self.assertEqual((copies["distinct_contents"], copies["stored_bytes"]), (1, len(data)))
+            # one sound content (second path is a hard link: 0 payload bytes) + one picture content stored twice
+            self.assertEqual((copies["distinct_contents"], copies["stored_bytes"], copies["distinct_content_bytes"]),
+                             (2, len(data) + 6, len(data) + 3))
             differ = cd.compare(project([service("A", "1", sound_url="temp/s1.mp3"),
-                                         service("B", "2", sound_url="temp/s3.mp3")]), assets=assets)
+                                         service("B", "2", sound_url="temp/s3.mp3")]), ("MusicService",), assets=assets)
             self.assertEqual(differ["objects"]["MusicService"]["variants"][1]["differs_in"], ["resources"])
 
-    def test_cli_strict_and_wildcard(self):
+    def test_cli_strict_expect_and_wildcard(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "project.json"
-            path.write_text(json.dumps(project([service("A", "1"), service("C", "3", extra=True)])), encoding="utf-8")
-            sink = io.StringIO()
-            with contextlib.redirect_stdout(sink):
+            objects = [service("A", "1"), service("B", "2"), service("C", "3", extra=True)]
+            for obj, n in zip(objects, "123"):
+                obj["sprite"]["pictures"][0]["fileurl"] = f"temp/p{n}.png"
+                obj["sprite"]["sounds"][0]["fileurl"] = f"temp/s{n}.mp3"
+            path = Path(tmp) / "x.ent"
+            write_ent(path, [("temp/project.json", "file", json.dumps(project(objects)).encode()),
+                             *[(f"temp/{k}{n}.{e}", "file", b"same") for n in "123" for k, e in (("p", "png"), ("s", "mp3"))]])
+            sink, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(err):
                 self.assertEqual(cd.main([str(path)]), 0)
                 self.assertEqual(cd.main([str(path), "--strict"]), 1)
+                self.assertEqual(cd.main([str(path), "--names", "MusicService", "--expect", "MusicService=3:2"]), 0)
+                self.assertEqual(cd.main([str(path), "--expect", "MusicService=3:1"]), 1)
+                self.assertEqual(cd.main([str(path), "--expect", "MusicService=3:2", "--expect", "Absent=2:1"]), 1)
                 self.assertEqual(cd.main([str(path), "--names", "*", "--json"]), 0)
             self.assertIn("MusicService", sink.getvalue())
+            # project.json alone: archive contents unknown -> evidence incomplete -> gates fail.
+            json_path = Path(tmp) / "project.json"
+            json_path.write_text(json.dumps(project(objects[:2])), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cd.main([str(json_path), "--strict"]), 1)
+                self.assertEqual(cd.main([str(json_path), "--expect", "MusicService=2:1"]), 1)
+
+    def test_missing_or_single_clone_fails_closed(self):
+        single = compare([service("A", "1")])
+        self.assertEqual(single["objects"]["MusicService"]["evidence"], "incomplete: single clone")
+        self.assertFalse(single["all_identical"])
+        missing = compare([])
+        self.assertEqual(missing["objects"]["MusicService"]["evidence"], "incomplete: missing")
+        self.assertEqual(cd.check_expectations(missing, [("MusicService", 0, 0)]), ["MusicService"])
+
+    def test_missing_archive_content_and_unparsable_script(self):
+        objects = [service("A", "1"), service("B", "2")]
+        partial = assets_for(objects)
+        del partial[objects[1]["sprite"]["sounds"][0]["fileurl"]]
+        report = cd.compare(project(objects), ("MusicService",), assets=partial)
+        self.assertEqual(report["objects"]["MusicService"]["evidence"], "incomplete: resource content missing")
+        self.assertFalse(report["all_identical"])
+        objects[1]["script"] = "[not json"
+        report = compare(objects)
+        self.assertIn("unparsable script", report["objects"]["MusicService"]["evidence"])
+        # A built-in library picture outside temp/ is not archive content and is not missing.
+        objects = [service("A", "1"), service("B", "2")]
+        for obj in objects:
+            obj["sprite"]["pictures"][0]["fileurl"] = "./lib/entry-js/images/_1x1.png"
+        self.assertTrue(compare(objects)["all_identical"])
+
+    def test_entity_difference_is_a_variant(self):
+        objects = [service("A", "1"), service("B", "2")]
+        objects[1]["entity"] = {"x": 5, "y": 0}
+        variant = compare(objects)["objects"]["MusicService"]["variants"][1]
+        self.assertEqual(variant["differs_in"], ["entity"])
+
+    def test_surplus_threads_are_counted_per_instance(self):
+        def obj(scene, suffix, texts):
+            o = service(scene, suffix)
+            o["script"] = json.dumps([[block(f"h{suffix}{i}", "when_message_cast", [None, "msg1"]),
+                                       block(f"t{suffix}{i}", "set_variable", ["v1", block(f"x{suffix}{i}", "text", [t])])]
+                                      for i, t in enumerate(texts)])
+            return o
+        # reference A,A,B vs variant A,B,B: one A is surplus in the reference and one B in the variant.
+        report = compare([obj("A", "1", "aab"), obj("B", "2", "aab"), obj("C", "3", "abb")])
+        diff = report["objects"]["MusicService"]["variants"][1]["script_diff"]
+        self.assertEqual(diff["common_threads"], 2)
+        self.assertEqual((len(diff["changed_threads"]), diff["only_in_reference"], diff["only_in_variant"]), (1, [], []))
+        self.assertTrue(diff["changed_threads"][0]["only_parameter_values_differ"])
+
+    def test_ambiguous_reference_counted_in_scope(self):
+        objects = [service("A", "1"), service("B", "2")]
+        self.assertEqual(compare(objects)["objects"]["MusicService"]["ambiguous_references"], 0)
+        twin = dict(objects[1]["sprite"]["sounds"][0], id="sndX")
+        objects[1]["sprite"]["sounds"].append(twin)  # two sounds named "Song" in one object
+        self.assertEqual(compare(objects)["objects"]["MusicService"]["ambiguous_references"], 1)
+
+    def test_redacted_report_has_no_names_or_hashes(self):
+        marker = "개인정보-이름-ZQX"
+        objects = [service("A", "1"), service("C", "3", extra=True)]
+        for obj in objects:
+            obj["name"] = f"{marker}-object"
+            obj["sprite"]["sounds"][0]["name"] = f"{marker}-sound"
+            obj["sprite"]["pictures"][0]["name"] = f"{marker}-pic"
+        proj = project(objects)
+        proj["scenes"] = [dict(s, name=f"{marker}-scene-{s['id']}") for s in proj["scenes"]]
+        report = cd.compare(proj, names=(f"{marker}-object",), assets=assets_for(objects))
+        hidden = cd.redact(report)
+        rendered = json.dumps(hidden, ensure_ascii=False) + cd.to_text(hidden)
+        self.assertNotIn(marker, rendered)
+        self.assertNotIn(report["objects"][f"{marker}-object"]["variants"][0]["script_hash"], rendered)
+        self.assertIn("object-1", rendered)
+        self.assertEqual(len(hidden["objects"]["object-1"]["variants"]), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.ent"
+            write_ent(path, [("temp/project.json", "file", json.dumps(proj, ensure_ascii=False).encode()),
+                             *[(f"temp/{k}{n}.{e}", "file", b"same") for n in "13" for k, e in (("p", "png"), ("s", "mp3"))]])
+            sink = io.StringIO()
+            with contextlib.redirect_stdout(sink):
+                self.assertEqual(cd.main([str(path), "--names", "*", "--redact"]), 0)
+                self.assertEqual(cd.main([str(path), "--names", "*", "--redact", "--json"]), 0)
+            self.assertNotIn(marker, sink.getvalue())
+
+    def test_bad_archives_stop_with_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = {
+                "truncated.ent": None,
+                "duplicate.ent": [("temp/project.json", "file", b"{}"), ("temp/project.json", "file", b"{}")],
+                "noproject.ent": [("temp/a.mp3", "file", b"x")],
+            }
+            for name, members in cases.items():
+                path = Path(tmp) / name
+                if members is None:
+                    write_ent(path, [("temp/project.json", "file", b"{}")])
+                    path.write_bytes(path.read_bytes()[:20])
+                else:
+                    write_ent(path, members)
+                err = io.StringIO()
+                with self.subTest(name=name), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    self.assertEqual(cd.main([str(path)]), 2)
+                    self.assertNotIn(tmp, err.getvalue())
+                    with self.assertRaises(cd.CloneDiffError):
+                        cd.load_archive(path)
 
 
 if __name__ == "__main__":
