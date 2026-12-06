@@ -107,3 +107,33 @@ player installation or normal suite.
 | Input label | Trial | Generation indicator | First text | Cursor-free row | Next input | Generated | Result |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | Short symbol, short OOV Korean, short in-vocabulary Korean, or long | 1–3 | ms | ms | ms | ms | yes / no | pass / fail / timeout |
+
+## Experimental string safety patch (#16)
+
+The stock player coerces numeric-looking operands in comparison and addition
+blocks. This can take a sorted text key to the wrong partition, and adding
+two digit fragments can corrupt the answer as it is displayed.
+
+Build an independent candidate from the same private input above. The normal
+pipeline and frozen candidates are unaffected:
+
+```sh
+python tools/ent_patch.py --patch-dir patches/experimental/hgai apply \
+  /private/06-system.ent /private/hgai-strings.ent
+python tools/ent_package.py unpack /private/hgai-strings.ent /private/unpacked-strings
+HGAI_ONLY='numeric text' node integration/entryjs-hgai.mjs /path/to/pinned-tess \
+  /path/to/playwright/index.mjs /path/to/chromium /private/unpacked-strings
+```
+
+The patch prefixes both operands in the four sorted lookup paths before
+comparison. It uses the native string join block for streamed characters and
+the two sides of a deletion variant. It does not rewrite search tables, weights,
+arithmetic expressions, the model, or the scheduler. The numeric fixture
+covers exact and typo routes, including deletion between digit groups. The
+generated reply and official Offline must be verified separately.
+
+The first run on the unpatched candidate missed synthetic numeric exact and
+typo keys and corrupted the synthetic answer `42`. With the patch applied
+to UT3 3, the numeric probes pass, including the leading zeroes of `007`.
+The built experiment has SHA-256
+`631a226f233d398b93e016f5446575c6e7453d9fac5e4c62d32f0cb7d20ef3be`.
