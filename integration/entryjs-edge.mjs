@@ -1105,6 +1105,90 @@ try {
         record(label6, errors === 0 && engine === "run" && ready && stats.double === 0 && created,
           `engine=${engine} runtimeErrors=${errors} promptBack=${ready} lockWhenLeaving=${left.join("")} doubleAcquires=${stats.double} commandAfter=${created}`, "invariant");
       } catch (error) { record(label6, false, `exception ${String(error).slice(0, 160)}`, "invariant"); }
+
+      // K7 (#43 third caller): the mobile input handlers (shell › screen / bg1 click, gated by
+      // device type) print through the same lock. Entry reads the device from the UA parser via
+      // Entry.Utils.getDeviceType; the harness swaps that function for "mobile" and restores it.
+      const label7 = "K7 Mobile input while printing: one box, empty answer reshown, keyboard and mobile commands both run";
+      const commandLock = project.variables.some((v) => v.name === "셸 명령 잠금");
+      const kind7 = commandLock ? "normative" : "info";     // normative once 440 (#44) is built in
+      if (!(await engineStopped(label7))) {
+        await page.evaluate(() => { window.__device = Entry.Utils.getDeviceType; Entry.Utils.getDeviceType = () => "mobile"; });
+        const askOpen = () => page.evaluate(() => Boolean(Entry.stage.inputField && !Entry.stage.inputField._isHidden));
+        const answer = (text) => page.evaluate((text) => { Entry.stage.inputField.value(text); Entry.dispatchEvent("canvasInputComplete"); }, text);
+        const visit = async () => {
+          await scene("home");
+          await settle(300);
+          await scene("shell");
+          await waitValue("셸 활성화", 0, 2000).catch(() => {});
+          await waitValue("셸 활성화", 1);
+        };
+        try {
+          const errors0 = runtimeErrors.length;
+          await reset();
+          // (a) Double tap on screen and bg1 in one tick while the banner prints: one input box only.
+          await visit();
+          await burst([["when_object_click", object("shell", "screen")], ["when_object_click", object("shell", "bg1")]]);
+          await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden, null, { timeout: 5000 });
+          const gate = String(await read("셸 모바일 입력 열림"));
+          await answer("mkdir kseven");
+          await ticks(2);
+          const reopened = await askOpen();
+          let readyA = true;
+          await shellReady(20000).catch(() => { readyA = false; });
+          const createdA = (await rows("셸 FS 경로")).some((x) => x.endsWith("/kseven"));
+          // (b) Empty answer: Entry hides the box but sets complete only for a value, so
+          // ask_and_wait shows the box again. Nothing runs and the gate stays taken until a value.
+          await burst([["when_object_click", object("shell", "screen")]]);
+          await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden, null, { timeout: 5000 });
+          const rowsB = (await rows("셸 FS 경로")).length;
+          await answer("");
+          await ticks(3);
+          const reshown = await askOpen();
+          const gateB = String(await read("셸 모바일 입력 열림"));
+          await answer("pwd");
+          let readyB = true;
+          await shellReady(10000).catch(() => { readyB = false; });
+          const gateAfter = String(await read("셸 모바일 입력 열림"));
+          const cancelOk = reshown && gateB === "1" && readyB && gateAfter === "" && (await rows("셸 FS 경로")).length === rowsB;
+          // (c) Keyboard command printing (help) while a mobile command arrives: both complete.
+          await page.locator("#workspace canvas").first().focus().catch(() => {});
+          await page.keyboard.type("help", { delay: 0 });   // tablet with a keyboard: keyb still runs
+          // Tap and answer in the same JavaScript task as soon as the keyboard command has been
+          // parsed (셸 명령 = help) while its output still holds the print lock: deterministic overlap.
+          const ids = { command: variable("셸 명령"), lock: variable("셸 출력 잠금"), screen: object("shell", "screen") };
+          await page.keyboard.press("Enter");
+          const helpPrinting = await page.evaluate((ids) => new Promise((resolve) => {
+            const get = (id) => String(Entry.variableContainer.getVariable(id).getValue());
+            const started = Date.now();
+            const poll = () => {
+              if (get(ids.command) === "help" && get(ids.lock) === "1") {
+                Entry.engine.fireEventOnEntity("when_object_click", Entry.container.getObject(ids.screen).entity);
+                resolve(true);
+              } else if (Date.now() - started > 5000) resolve(false);
+              else setTimeout(poll, 1);
+            };
+            poll();
+          }), ids);
+          await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden, null, { timeout: 5000 });
+          await answer("mkdir keight");
+          const stillPrinting = String(await read("셸 출력 잠금")) === "1";
+          let readyC = true;
+          await page.waitForTimeout(3000);
+          await shellReady(25000).catch(() => { readyC = false; });
+          const createdC = (await rows("셸 FS 경로")).some((x) => x.endsWith("/keight"));
+          const stats = await probe();
+          const lock = String(await read("셸 출력 잠금"));
+          const line = String(await read("셸 입력줄"));
+          const commandFree = commandLock ? String(await read("셸 명령 잠금")) === "0" : true;
+          const errors = runtimeErrors.length - errors0;
+          const engine = await page.evaluate(() => Entry.engine.state);
+          record(label7, errors === 0 && engine === "run" && gate === "1" && !reopened && readyA && createdA && cancelOk
+            && readyC && createdC && stats.double === 0 && lock === "0" && commandFree,
+            `engine=${engine} runtimeErrors=${errors} oneBox=${gate === "1" && !reopened} mobileDuringBanner=${readyA && createdA} emptyAnswerReshown=${cancelOk} keyboardPlusMobile=${readyC && createdC} (help printing at tap=${helpPrinting}, at answer=${stillPrinting}) lineAfter=${JSON.stringify(line)} acquires=${stats.acquires} doubleAcquires=${stats.double} lockAfter=${lock} commandLockFree=${commandFree}`, kind7);
+        } catch (error) { record(label7, false, `exception ${String(error).slice(0, 160)}`, kind7); }
+        finally { await page.evaluate(() => { Entry.Utils.getDeviceType = window.__device; }); }
+      }
     }
   }
 

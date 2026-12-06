@@ -225,6 +225,11 @@ class CleanStateTests(unittest.TestCase):
         with self.assertRaises(verifier.VerificationError):
             verifier.check_session_state(project, CATALOG, key_queue=True)
         record(project, "셸 키 대기열")["array"] = []
+        # A command lock left taken (exported mid-command) must not be shipped (#44).
+        record(project, "셸 명령 잠금")["value"] = 1
+        with self.assertRaises(verifier.VerificationError):
+            verifier.check_session_state(project, CATALOG, key_queue=True)
+        record(project, "셸 명령 잠금")["value"] = 0
         project["variables"].append({"name": "셸 키 새 상태", "variableType": "variable", "value": 0,
                                      "isCloud": False, "isRealTime": False})
         with self.assertRaisesRegex(verifier.VerificationError, "unreviewed"):

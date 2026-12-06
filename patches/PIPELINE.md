@@ -43,10 +43,13 @@ Strict block/reference checks and package resource validation passed on all 10 a
 
 For the first user test see [USERTEST.md](../integration/USERTEST.md). Extract the ringtone privately from the original HG OS 2 archive at the path pinned in pipeline.json. Do not add the original archive or standalone media to Git. Run `python3 tools/verify_usertest.py /private/data-only.ent /private/new-candidate-dir/05-messages.ent` to check fresh state and compare existing scenes, assets and unrelated scripts.
 
-## Input stage (`07-input.ent`, #42)
+## Input stage (`07-input.ent`, #42, #44)
 
 `input` runs after `system` and leaves stages 1–6 byte-identical (#43 stays `2d6e3ca8…`).
-It routes shell keys through an ordered bounded queue; see `integration/KEY_QUEUE.md`.
+It routes shell keys through an ordered bounded queue (430, #42; see `integration/KEY_QUEUE.md`)
+and runs one shell command at a time from the keyboard or the mobile input box (440, #44; see
+`integration/SHELL_LOCK.md`). Its standalone file applies the `shell` stage first, because 440
+changes the mobile input handlers that stage adds. The `--key-queue` scope covers both.
 Verify with `python3 tools/verify_usertest.py BASELINE 07-input.ent --key-queue --expected-sha256 HASH`.
 
 ## UI stage (`07-ui.ent`, #22 #23 redesign)

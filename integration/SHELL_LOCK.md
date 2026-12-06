@@ -89,9 +89,32 @@ function `fcgm` to change and requires `셸 출력 잠금` = 0. `--followup` alo
 Acquire is atomic in Entry because `wait_until_true` returns synchronously when the condition
 holds and the executor runs `set 셸 출력 잠금 1` in the same step (verified: no double acquire).
 
+### Mobile input as a third caller (K7, #44) ✅ local EntryJS 4.0.22
+
+The harness swaps `Entry.Utils.getDeviceType` (Entry reads the device from the UA parser) for
+`"mobile"`, drives the `screen` / `bg1` click handlers and answers the input box, then restores it.
+
+| K7 step | without 440 (`08-ui` `404c2995…`) | with 440 |
+|---|---|---|
+| (a) screen + bg1 tapped in one tick while the banner prints | one box, command runs | same |
+| (b) empty answer | box shown again, nothing runs (Entry sets `complete` only for a value) | same |
+| (c) mobile command tapped and answered while a keyboard `help` holds the print lock | **echoed but not run** | both run |
+| double acquires of the print lock | 0 | 0 |
+
+Cause of (c): the print lock serialises prints, not commands. The mobile handler sets
+`셸 입력줄`, waits for the print lock in its echo, and meanwhile the keyboard handler finishes
+its own command and clears `셸 입력줄`; `셸 명령 실행` then parses an empty line. Its globals
+(`셸 명령`, `셸 인수`, …) are also shared across prints. 440 adds `셸 명령 잠금`: the keyboard
+handler waits for it before handling any key and holds it for Enter; the mobile handlers hold
+it from the answer to the prompt and release the input-box gate last, so a second box cannot
+overwrite `셸 모바일 대답`. Scene start and boot reset it. The overlap in (c) is made
+deterministic by tapping in the same JavaScript task in which `셸 명령` becomes `help` while
+the print lock is 1.
+
 ### Still open 🧪
 
-- Mobile input handlers as a third concurrent caller: they are gated by a device condition and
-  were not driven in this desktop harness.
+- Real touch input, a hardware keyboard on a tablet and official Entry Offline.
+- A mobile answer replaces a partly typed keyboard line (keys typed before the tap); the
+  typed characters stay on screen. Mixed keyboard and touch input on one line is not merged.
 - Busy feedback (typing while output prints shows nothing until the output ends) is a UX
   proposal, not done. With the key queue (430) such keys are kept and processed in order.
