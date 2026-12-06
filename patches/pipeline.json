@@ -91,6 +91,15 @@
         "boot-scratch",
         "shell-print-lock"
       ]
+    },
+    {
+      "name": "input",
+      "issues": [
+        42
+      ],
+      "patches": [
+        "shell-key-queue"
+      ]
     }
   ],
   "ringtone": {

@@ -208,6 +208,28 @@ class CleanStateTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.VerificationError, "missing"):
             verifier.check_session_state(project, CATALOG, shell_lock=True)
 
+    def test_key_queue_scope(self):
+        project = self.phase3_project()
+        for name, value in (*verifier.FOLLOWUP_SCALARS.items(), *verifier.SHELL_LOCK_SCALARS.items(),
+                            *verifier.KEY_QUEUE_SCALARS.items()):
+            project["variables"].append({"name": name, "value": value, "variableType": "variable",
+                                         "isCloud": False, "isRealTime": False})
+        project["variables"].append({"name": "셸 키 대기열", "variableType": "list", "array": [],
+                                     "isCloud": False, "isRealTime": False})
+        verifier.check_session_state(project, CATALOG, key_queue=True)
+        # Without the key-queue scope the queue state is unreviewed.
+        with self.assertRaisesRegex(verifier.VerificationError, "unreviewed"):
+            verifier.check_session_state(project, CATALOG, shell_lock=True)
+        # Keys left in the queue (typed before export) must not be shipped.
+        record(project, "셸 키 대기열")["array"] = [{"data": "65"}]
+        with self.assertRaises(verifier.VerificationError):
+            verifier.check_session_state(project, CATALOG, key_queue=True)
+        record(project, "셸 키 대기열")["array"] = []
+        project["variables"].append({"name": "셸 키 새 상태", "variableType": "variable", "value": 0,
+                                     "isCloud": False, "isRealTime": False})
+        with self.assertRaisesRegex(verifier.VerificationError, "unreviewed"):
+            verifier.check_session_state(project, CATALOG, key_queue=True)
+
     def test_shell_lock_requires_hash(self):
         pipeline = {"baseline": {"sha256": "a" * 64}}
         with patch.object(Path, "read_text", return_value=json.dumps(pipeline)), \

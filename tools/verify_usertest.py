@@ -88,15 +88,28 @@ SHELL_LOCK_SCALARS = {
 }
 
 
-def check_session_state(project, catalog, *, phase3=False, followup=False, shell_lock=False):
+# Shell key queue scope (430, #42): an empty queue and a zero drop counter.
+KEY_QUEUE_SCALARS = {
+    "셸 키 누락 수": 0,
+}
+KEY_QUEUE_LISTS = {
+    "셸 키 대기열": [],
+}
+
+
+def check_session_state(project, catalog, *, phase3=False, followup=False, shell_lock=False,
+                        key_queue=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
     Each later scope implies the earlier ones (shell_lock -> followup -> phase3).
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
+    shell_lock = shell_lock or key_queue
     followup = followup or shell_lock
     phase3 = phase3 or followup
     lists = initial_lists(catalog)
+    if key_queue:
+        lists.update(KEY_QUEUE_LISTS)
     scalars = dict(INITIAL_SCALARS)
     if phase3:
         scalars.update({
@@ -110,6 +123,8 @@ def check_session_state(project, catalog, *, phase3=False, followup=False, shell
         scalars.update(FOLLOWUP_SCALARS)
     if shell_lock:
         scalars.update(SHELL_LOCK_SCALARS)
+    if key_queue:
+        scalars.update(KEY_QUEUE_SCALARS)
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
@@ -118,6 +133,8 @@ def check_session_state(project, catalog, *, phase3=False, followup=False, shell
         name = item.get("name", "")
         if name.startswith(("전화 ", "문자 ", "통신 ")):
             require(name in known, "unreviewed communication state")
+        if name.startswith("셸 키"):
+            require(name in known, "unreviewed shell key state")
         if phase3 and name.startswith("셸 경로"):
             require(name in known, "unreviewed shell path scratch state")
         if name in known:
@@ -166,7 +183,8 @@ def check_fresh_vfs(before, after):
 
 
 def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False,
-           shell_lock=False):
+           shell_lock=False, key_queue=False):
+    shell_lock = shell_lock or key_queue
     followup = followup or shell_lock
     phase3 = phase3 or followup
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
@@ -199,7 +217,7 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
     require(changed_objects <= {
         "startButton", "{사용자}님, 반가워요!", "bg", "screen", "bg1", "ovlay",
         "keyb", "backButton1", "backButton2",
-    } | ({"(1)엔트리봇"} if phase3 else set()) | ({"shell"} if shell_lock else set()), "unexpected modification of existing scripts")
+    } | ({"(1)엔트리봇"} if phase3 else set()) | ({"shell"} if shell_lock else set()) | ({"keyb"} if key_queue else set()), "unexpected modification of existing scripts")
     existing_functions = {f["id"]: f for f in before["functions"]}
     updated_functions = {f["id"]: f for f in after["functions"]}
     require(len(existing_functions) == len(before["functions"]) and
@@ -223,7 +241,8 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
     require(built["content"][ringtone["file"]] == ringtone["sha256"],
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
-    check_session_state(after, catalog, phase3=phase3, followup=followup, shell_lock=shell_lock)
+    check_session_state(after, catalog, phase3=phase3, followup=followup, shell_lock=shell_lock,
+                        key_queue=key_queue)
     if phase3:
         check_fresh_vfs(before, after)
         # Boot scratch list is retained for compatibility, but no session growth
@@ -245,10 +264,12 @@ if __name__ == "__main__":
                         help="Accept the post-User-Test-2 follow-up scope (implies --phase3)")
     parser.add_argument("--shell-lock", action="store_true",
                         help="Accept the shell print lock scope, #42 (implies --followup)")
+    parser.add_argument("--key-queue", action="store_true",
+                        help="Accept the shell key queue scope, #42 (implies --shell-lock)")
     args = parser.parse_args()
     try:
         verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3,
-               followup=args.followup, shell_lock=args.shell_lock)
+               followup=args.followup, shell_lock=args.shell_lock, key_queue=args.key_queue)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):

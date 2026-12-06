@@ -915,6 +915,9 @@ try {
         await scene("home");
         await settle(500);
         await scene("shell");
+        // 셸 활성화 can still be 1 from the previous visit until the scene start thread resets
+        // it; typing then is dropped by the handler guard by design. Wait for this visit's 0 -> 1.
+        await waitValue("셸 활성화", 0, 2000).catch(() => {});
         await waitValue("셸 활성화", 1);
         if (!early) await shellReady();
         const name = early ? "kearly" : "klate";
@@ -966,6 +969,30 @@ try {
       record(label, errors === 0 && ready && engine === "run" && (await fs()).aligned,
         `engine=${engine} runtimeErrors=${errors} promptBack=${ready} created=${(await rows("셸 FS 경로")).some((p) => p.endsWith("/kthird"))}`);
     } catch (error) { record(label, false, `exception ${String(error).slice(0, 160)}`); }
+  }
+
+  if (only.includes("K")) {
+    // K4 (#42 root cause): keys that reach Entry before the same engine tick. Each key thread
+    // used to overwrite the shared 키보드 입력 before any handler read it ("abcdefgh" ->
+    // "adddhhhh"). Deterministic with no delay. Normative once the key queue (430) is built in.
+    const label = "K4 Keys typed with no delay arrive complete and in order";
+    const queued = project.variables.some((v) => v.name === "셸 키 대기열");
+    if (!(await engineStopped(label))) try {
+      await scene("home");
+      await settle(500);
+      await scene("shell");
+      await waitValue("셸 활성화", 0, 2000).catch(() => {});
+      await waitValue("셸 활성화", 1);
+      await shellReady(15000);
+      const text = "abcdefghij0123";
+      await page.keyboard.type(text, { delay: 0 });
+      await page.waitForTimeout(2500);
+      const line = String(await read("셸 입력줄"));
+      await page.keyboard.press("Enter");
+      await shellReady(15000).catch(() => {});
+      record(label, line === text, `typed ${text.length} keys, line ${line === text ? "matches" : "differs"} (length ${line.length})`,
+        queued ? "normative" : "info");
+    } catch (error) { record(label, false, `exception ${String(error).slice(0, 160)}`, queued ? "normative" : "info"); }
   }
 
 
