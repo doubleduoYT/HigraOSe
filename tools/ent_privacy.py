@@ -23,12 +23,14 @@ import gzip
 import hashlib
 import io
 import json
+import ntpath
 import os
 import re
 import sys
 import tarfile
 import tempfile
-from pathlib import Path, PurePosixPath
+import zlib
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
 
 PROJECT = "temp/project.json"
@@ -117,48 +119,119 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+# 경로 규칙은 Codex tools/ent_package.py member_path 와 같게 맞춘다 (Windows/macOS 에서도 같은 뜻이 되도록).
+_UNSAFE_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f\x7f]')
+_is_reserved = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
+CHUNK = 1 << 20
+
+
 def _check_name(name: str) -> None:
-    p = PurePosixPath(name)
-    if p.is_absolute() or not p.parts or p.parts[0] != "temp" or any(x in ("", ".", "..") for x in name.split("/")):
+    parts = name.split("/") if isinstance(name, str) else [""]
+    if (parts[0] != "temp"
+            or any(x in ("", ".", "..") for x in parts)
+            or _UNSAFE_CHARS.search(name)
+            or any(x.endswith((".", " ")) or _is_reserved(x) for x in parts)
+            or len(name.encode("utf-8")) > 1024
+            or len(parts) > 32):
         raise PrivacyError(f"허용하지 않는 아카이브 경로: {name!r}")
 
 
+class _BoundedReader:
+    """압축을 푼 tar 스트림 전체(헤더 포함)를 MAX_STREAM 바이트로 제한한다."""
+
+    def __init__(self, source):
+        self.source = source
+        self.remaining = MAX_STREAM
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            size = CHUNK
+        data = self.source.read(min(size, self.remaining + 1))
+        self.remaining -= len(data)
+        if self.remaining < 0:
+            raise PrivacyError("압축 해제 크기 상한 초과")
+        return data
+
+
 def iter_members(path: Path) -> Iterator[tuple[tarfile.TarInfo, bytes | None]]:
-    """(멤버, 데이터) 를 순서대로 낸다. 일반 파일·디렉터리·앞선 일반 파일을 가리키는 하드링크만 허용."""
+    """_iter_members 와 같지만 gzip/tar/입출력 오류를 고정 문구의 PrivacyError 로 바꾼다."""
+    try:
+        yield from _iter_members(path)
+    except PrivacyError:
+        raise
+    except (OSError, EOFError, tarfile.TarError, zlib.error, ValueError) as error:
+        raise PrivacyError(f"아카이브 읽기 오류 ({type(error).__name__})") from None
+
+
+def _iter_members(path: Path) -> Iterator[tuple[tarfile.TarInfo, bytes | None]]:
+    """(멤버, 데이터) 를 순서대로 낸다. 일반 파일·디렉터리·앞선 일반 파일을 가리키는 하드링크만 허용.
+
+    - 같은 경로가 두 번 나오면(종류·대소문자가 달라도) 거부한다. tar 는 나중 멤버가 앞의 것을
+      덮어쓰고, 대소문자를 무시하는 파일 시스템에서는 다른 이름도 같은 파일이 되기 때문이다.
+    - 멤버의 상위 경로는 앞서 나온 디렉터리여야 한다(파일 아래 파일, 디렉터리 없는 경로 거부).
+    - 압축 해제 스트림 전체를 상한으로 제한하고, 마지막까지 읽어 gzip CRC·길이를 확인한다.
+      호출자가 중간에 멈추면 끝까지 검증되지 않으므로, 전체가 필요하면 끝까지 소비해야 한다.
+    """
     regular: set[str] = set()
+    dirs: set[str] = set()
+    folded: set[str] = set()
     total = 0
     count = 0
-    with tarfile.open(path, "r:gz") as tar:
+    with gzip.open(path, "rb") as compressed:
+        reader = _BoundedReader(compressed)
+        try:
+            tar = tarfile.open(fileobj=reader, mode="r|")
+        except tarfile.TarError as error:
+            raise PrivacyError("tar 형식 오류") from error
         for m in tar:
             count += 1
             if count > MAX_MEMBERS:
                 raise PrivacyError("멤버 수 상한 초과")
             _check_name(m.name)
+            key = m.name.casefold()
+            if key in folded:
+                raise PrivacyError(f"중복 아카이브 경로: {m.name!r}")
+            folded.add(key)
+            parent = m.name.rpartition("/")[0]
+            if parent and parent not in dirs:
+                raise PrivacyError(f"상위 디렉터리가 앞에 없는 경로: {m.name!r}")
+            if m.name == "temp" and not m.isdir():
+                raise PrivacyError("temp 는 디렉터리여야 함")
             if m.isdir():
+                dirs.add(m.name)
                 yield m, None
             elif m.islnk():
                 _check_name(m.linkname)
                 if m.linkname not in regular or m.name == PROJECT:
                     raise PrivacyError(f"허용하지 않는 하드링크: {m.name!r}")
                 yield m, None
-            elif m.isreg():
+            elif m.isreg() and m.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not m.issparse():
                 limit = MAX_PROJECT if m.name == PROJECT else MAX_STREAM
                 total += m.size
                 if m.size > limit or total > MAX_STREAM:
                     raise PrivacyError(f"크기 상한 초과: {m.name!r}")
                 f = tar.extractfile(m)
                 data = f.read() if f else b""
+                if len(data) != m.size:
+                    raise PrivacyError(f"잘린 멤버: {m.name!r}")
                 regular.add(m.name)
                 yield m, data
             else:
                 raise PrivacyError(f"지원하지 않는 멤버 종류: {m.name!r}")
+        # tar 끝 표시 뒤의 나머지와 gzip 트레일러(CRC·길이)까지 읽어 검증한다.
+        while reader.read(CHUNK):
+            pass
 
 
 def read_project_bytes(path: Path) -> bytes:
+    """project.json 바이트. 아카이브 전체를 검사한 뒤에 돌려준다(뒤쪽 중복·잘못된 멤버도 거부)."""
+    found = None
     for m, data in iter_members(path):
         if m.name == PROJECT and data is not None:
-            return data
-    raise PrivacyError(f"{PROJECT} 없음")
+            found = data
+    if found is None:
+        raise PrivacyError(f"{PROJECT} 없음")
+    return found
 
 
 def member_digest(path: Path) -> dict:
@@ -196,7 +269,7 @@ def write_archive(src: Path, dest: Path, project_bytes: bytes, *, assets=None) -
                 tarfile.open(fileobj=gz, mode="w|", format=tarfile.GNU_FORMAT) as tar:
             names = set()
             for m, data in iter_members(src):
-                names.add(m.name)
+                names.add(m.name.casefold())
                 info = m  # 원본 헤더(이름·모드·시각·소유자)를 그대로 유지
                 if m.name == PROJECT:
                     info.size = len(project_bytes)
@@ -207,17 +280,17 @@ def write_archive(src: Path, dest: Path, project_bytes: bytes, *, assets=None) -
                     tar.addfile(info)
             for name, data in (assets or {}).items():
                 _check_name(name)
-                if name in names:
+                if name.casefold() in names:
                     raise PrivacyError("추가 리소스 경로 충돌")
                 parts = name.split("/")
                 for depth in range(1, len(parts)):
                     directory = "/".join(parts[:depth])
-                    if directory not in names:
+                    if directory.casefold() not in names:
                         folder = tarfile.TarInfo(directory)
                         folder.type = tarfile.DIRTYPE
                         folder.mode = 0o755
                         tar.addfile(folder)
-                        names.add(directory)
+                        names.add(directory.casefold())
                 member = tarfile.TarInfo(name)
                 member.size = len(data)
                 tar.addfile(member, io.BytesIO(data))
