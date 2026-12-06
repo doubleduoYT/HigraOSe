@@ -81,12 +81,15 @@ try {
       const elapsed = () => Math.round(performance.now() - state.started);
       const field = Entry.stage.inputField;
       const rows = () => Entry.variableContainer.getList(dialog).getArray();
+      const previousQuestionRow = rows().at(-2);
       const sample = () => {
         state.ticks++;
         state.hidden ||= field._isHidden;
         const list = rows();
         const answer = String(list.at(-1)?.data ?? "");
-        const questionMatches = list.at(-2)?.data === "[USER] " + value;
+        const questionRow = list.at(-2);
+        const questionMatches = questionRow !== previousQuestionRow &&
+          questionRow?.data === "[USER] " + value;
         if (state.hidden && questionMatches) {
           if (answer.startsWith("[HGAI/G] ")) {
             if (state.generationStartMs === undefined) {
@@ -303,15 +306,16 @@ try {
     // A one-character miss still exercises the complete local model without
     // requiring the long-prompt timing of the interruption case.
     const unknown = "§";
+    const complete = (turn) => turn.hasPrefix && turn.mode === 0 && turn.bodyLength > 0 &&
+      turn.generationStartMs <= turn.firstPieceMs && turn.firstPieceMs <= turn.finalPieceMs &&
+      turn.finalPieceMs <= turn.inputReadyMs && turn.searchTicks > 0 &&
+      turn.scriptTicks >= turn.searchTicks;
     const actual = await submit(unknown, undefined, "[HGAI/G] ");
-    assert.ok(actual.hasPrefix && actual.mode === 0 && actual.bodyLength > 0);
-    assert.ok(actual.generationStartMs <= actual.firstPieceMs &&
-      actual.firstPieceMs <= actual.finalPieceMs &&
-      actual.finalPieceMs <= actual.inputReadyMs && actual.scriptTicks > 0);
+    assert.ok(complete(actual));
     await page.evaluate((id) => { window.firstGeneratedAnswer = Entry.variableContainer.getList(id)
       .getArray().at(-1).data; }, dialog);
     const repeated = await submit(unknown, undefined, "[HGAI/G] ");
-    assert.ok(repeated.hasPrefix && repeated.mode === 0 && repeated.bodyLength > 0);
+    assert.ok(complete(repeated));
     assert.ok(await page.evaluate((id) => window.firstGeneratedAnswer ===
       Entry.variableContainer.getList(id).getArray().at(-1).data, dialog));
   });

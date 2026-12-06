@@ -41,7 +41,8 @@ to one sample interval under steady rendering and can lag longer if rendering
 stalls. Script time excludes work outside the HGAI2 object update and is not
 whole-browser CPU time. Chromium JS heap excludes native allocations.
 The 240-second default is per turn. Anything incomplete at the configured
-limit fails the check.
+limit fails the check. Run the profiling session on its own. A concurrent
+Chromium run exhausted this Cloud session's memory during validation.
 
 ## Official Entry Offline comparison
 
