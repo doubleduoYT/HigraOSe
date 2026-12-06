@@ -124,7 +124,9 @@ def comm_ui_members():
         name = spec["filename"]
         require(re.fullmatch(r"[0-9a-f]{32}", name) is not None, "UI picture manifest is malformed")
         for kind in ("image", "thumb"):
-            members[f"temp/{name[:2]}/{name[2:4]}/{kind}/{name}.png"] = spec["sha256"]
+            path = f"temp/{name[:2]}/{name[2:4]}/{kind}/{name}.png"
+            require(path not in members, "duplicate UI picture filename")
+            members[path] = spec["sha256"]
     return members
 
 

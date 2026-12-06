@@ -253,6 +253,14 @@ class CleanStateTests(unittest.TestCase):
         self.assertEqual(len(members), 2 * len(manifest["pictures"]))
         self.assertTrue(all(name.startswith("temp/") and name.endswith(".png") for name in members))
 
+    def test_comm_ui_rejects_duplicate_image_and_thumbnail_destination(self):
+        first = {"filename": "a" * 32, "sha256": "b" * 64}
+        second = {"filename": "a" * 32, "sha256": "c" * 64}
+        manifest = {"pictures": {"first": first, "second": second}}
+        with patch.object(Path, "read_text", return_value=json.dumps(manifest)):
+            with self.assertRaisesRegex(verifier.VerificationError, "duplicate UI picture filename"):
+                verifier.comm_ui_members()
+
     def test_shell_lock_requires_hash(self):
         pipeline = {"baseline": {"sha256": "a" * 64}}
         with patch.object(Path, "read_text", return_value=json.dumps(pipeline)), \
