@@ -12,3 +12,5 @@
 - Next: lead decisions on #19, Entry runtime check of the sanitized baseline (#18), integrate the sanitize step into Codex's packaging/CI (#7), then fix KNOWN_ISSUES on dedicated branches.
 
 2026-12-06 — Codex owns the HGAI runtime review in [PR #40](https://github.com/doubleduoYT/HigraOSe/pull/40) and local generation timing in [Issue #41](https://github.com/doubleduoYT/HigraOSe/issues/41). The harness now checks completed input cycles, restored sorted fixtures and post-Back recovery. The timing comparison procedure is in [integration/HGAI.md](integration/HGAI.md). Official Entry Offline measurements are pending on a supported OS.
+
+2026-12-06 — PR #40 runtime head `45b84fb` passed the remaining two Korean reverse-order scheduler comparisons in the pinned local EntryJS player. Together with earlier runs, all three synthetic inputs now match across both orders. Commit `9efa766` documents the official Offline comparison procedure. The production scheduler and private archives remain unchanged. Windows/macOS Entry Offline measurements are pending.
