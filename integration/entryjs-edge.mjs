@@ -107,8 +107,8 @@ try {
   async function waitValue(name, expected, timeout = 8000) {
     await page.waitForFunction(({ id, expected }) =>
       String(Entry.variableContainer.getVariable(id).getValue()) === String(expected),
-      { id: variable(name), expected }, { timeout }).catch(() => {
-        throw new Error(`timeout waiting for ${name} = ${JSON.stringify(expected)}`);
+      { id: variable(name), expected }, { timeout }).catch(async () => {
+        throw new Error(`timeout waiting for ${name} = ${JSON.stringify(expected)} (is ${JSON.stringify(String(await read(name)).slice(0, 40))})`);
       });
   }
   // Shell readiness: the start thread prints the banner and the prompt one character per
@@ -374,6 +374,23 @@ try {
         `music=${music} (expected ${expected}) resumeFlag=${flag} marker=${mark}`);
     });
   }
+  if (has("전화 음악 자체 조작")) {
+    // Documented limit: a manual action in the same frame as the call's own bracketed cast.
+    await phoneCase("P9e Manual pause in the same frame as the incoming call's own pause", async () => {
+      await burst([["signal", play]]);
+      await waitValue("음악 상태", "playing");
+      await burst([click("call", "전화 수신 버튼"), ["signal", pause]]);
+      await waitValue("음악 상태", "paused");
+      const flagDuring = await read("전화 음악 재개");
+      await burst([click("call", "전화 받기 버튼")]);
+      await waitValue("전화 상태", "connected");
+      await burst([click("call", "전화 종료 버튼")]);
+      await waitValue("전화 상태", "idle");
+      await settle(600);
+      record("P9e Manual pause in the same frame as the incoming call's own pause", true,
+        `music after call=${await read("음악 상태")} resumeFlag during call=${flagDuring} marker=${await read("전화 음악 자체 조작")} (observed order in this player only: the manual signal was handled outside the marker window when resumeFlag=0)`, "info");
+    });
+  }
 
   // ---------- Messages ----------
   async function messageCase(name, body) {
@@ -631,6 +648,74 @@ try {
       record("M7 Arrivals beyond the bound are counted and shown in the title",
         shown === `문자 · 놓친 메시지 ${dropped0 + 5}건` && stored === 100 && aligned(lens) && cleared === "문자",
         `stored=${stored}/105 title=${JSON.stringify(shown)} afterTap=${JSON.stringify(cleared)} rows=${lens.join("/")}`);
+    });
+  }
+
+  // Follow-up 340 stress: exact bound, same-frame dismiss + over-bound arrival, scene exit.
+  if (only.includes("M") && has("문자 누락 수")) {
+    const title = object("mesg", "문자 제목");
+    const text = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), title);
+    const titleFor = (n) => (n > 0 ? `문자 · 놓친 메시지 ${n}건` : "문자");
+    const arrive = async (count) => {
+      for (let i = 0; i < count; i++) {
+        await page.evaluate(([lock, sig]) => {
+          Entry.variableContainer.getVariable(lock).setValue("1"); Entry.engine.raiseMessage(sig);
+        }, [variable("문자 갱신 중"), arrival]);
+        await page.waitForTimeout(20);
+      }
+      await page.waitForTimeout(200);
+    };
+    await messageCase("M8a Pending bound: 99 and 100 are queued, the 101st is counted", async () => {
+      await burst([click("mesg", "문자 제목")]);
+      await waitValue("문자 누락 수", 0);
+      const seen = [];
+      try {
+        await arrive(99);
+        seen.push([Number(await read("문자 도착 대기")), Number(await read("문자 누락 수"))]);
+        await arrive(1);
+        seen.push([Number(await read("문자 도착 대기")), Number(await read("문자 누락 수"))]);
+        await arrive(1);
+        seen.push([Number(await read("문자 도착 대기")), Number(await read("문자 누락 수"))]);
+      } finally {
+        await write("문자 갱신 중", "");
+      }
+      await waitValue("문자 도착 대기", 0, 60000);
+      const lens = await lengths(messageColumns);
+      record("M8a Pending bound: 99 and 100 are queued, the 101st is counted",
+        JSON.stringify(seen) === "[[99,0],[100,0],[100,1]]" && aligned(lens) && await idsOk(),
+        `pending/dropped after 99,100,101 = ${JSON.stringify(seen)} rows=${lens.join("/")}`);
+    });
+    await messageCase("M8b Dismiss and an over-bound arrival in one frame keep the title consistent", async () => {
+      let detail = "";
+      try {
+        await arrive(100);
+        const before = Number(await read("문자 누락 수"));
+        await burst([click("mesg", "문자 제목"), ["signal", arrival]]);
+        await page.waitForTimeout(600);
+        const after = Number(await read("문자 누락 수"));
+        const shown = await text();
+        detail = `dropped before=${before} after=${after} title=${JSON.stringify(shown)}`;
+        record("M8b Dismiss and an over-bound arrival in one frame keep the title consistent",
+          (after === 0 || after === 1) && shown === titleFor(after), detail, "invariant");
+      } finally {
+        await write("문자 갱신 중", "");
+      }
+      await waitValue("문자 도착 대기", 0, 60000);
+    });
+    await messageCase("M8c Counter and title after leaving and re-entering mesg", async () => {
+      try { await arrive(101); } finally { await write("문자 갱신 중", ""); }
+      const before = Number(await read("문자 누락 수"));
+      await scene("home");
+      await settle(500);
+      await scene("mesg");
+      await waitValue("문자 도착 대기", 0, 60000);
+      await page.waitForTimeout(500);
+      const after = Number(await read("문자 누락 수"));
+      const shown = await text();
+      record("M8c Counter and title after leaving and re-entering mesg", true,
+        `dropped before exit=${before} after re-entry=${after} title=${JSON.stringify(shown)} consistent=${shown === titleFor(after)}`, "info");
+      await burst([click("mesg", "문자 제목")]);
+      await waitValue("문자 누락 수", 0);
     });
   }
 

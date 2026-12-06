@@ -20,7 +20,13 @@ python3 tools/verify_usertest.py BASELINE.ent 06-system.ent --followup \
 ```
 
 Runtime (Claude-run, local EntryJS, injected events): `entryjs-edge.mjs` normative 22/22,
-invariant 11/11 (new P9a–d, M7; B2 also checks both scalars reset on boot); `entryjs-system.mjs`
+invariant 11/11 (new P9a–d, M7; B2 also checks both scalars reset on boot); stress cases added
+after review: M8a pending bound 99/100/101 → pending/dropped `[99,0] [100,0] [100,1]` PASS, M8b
+dismiss + over-bound arrival in one frame keeps the title equal to the counter PASS, M8c the
+counter and title survive leaving and re-entering `mesg` (info), P9e (info, see Limits); latest full run (`EDGE_ONLY=PMVBA`) normative 23/23,
+invariant 12/12. **Open:** in 1 of 4 runs after these additions M7 timed out waiting for the
+counter to reach 10 (cause not identified; the other three runs and both `EDGE_ONLY=PM` runs
+passed). Timeouts now print the observed value to diagnose a recurrence; `entryjs-system.mjs`
 pass; `entryjs-smoke.mjs` with phase 3/real timeout/touch pass (2/2 reruns; one earlier run
 failed before the project started because the player's debug panel covered `#start-gate`).
 
@@ -34,5 +40,7 @@ Known pre-existing bug in this candidate too: Enter while the shell prints stops
 
 Limits: manual music control during a call is only reachable through signals today (the music
 app's buttons are in another scene, and leaving the call scene ends the call). A manual action
-within the same frame as the call's own cast is not distinguished. Not verified: official
+in the same frame as the call's own cast is not distinguished by design; in this player (EDGE
+P9e) a manual pause raised in the incoming call's frame was still handled as manual (music stayed
+paused, resume flag 0), but that depends on Entry's thread order and is not guaranteed. Not verified: official
 Offline import/re-save, audible sound, physical touch.
