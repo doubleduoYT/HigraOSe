@@ -24,9 +24,10 @@ invariant 11/11 (new P9a–d, M7; B2 also checks both scalars reset on boot); st
 after review: M8a pending bound 99/100/101 → pending/dropped `[99,0] [100,0] [100,1]` PASS, M8b
 dismiss + over-bound arrival in one frame keeps the title equal to the counter PASS, M8c the
 counter and title survive leaving and re-entering `mesg` (info), P9e (info, see Limits); latest full run (`EDGE_ONLY=PMVBA`) normative 23/23,
-invariant 12/12. **Open:** in 1 of 4 runs after these additions M7 timed out waiting for the
-counter to reach 10 (cause not identified; the other three runs and both `EDGE_ONLY=PM` runs
-passed). Timeouts now print the observed value to diagnose a recurrence; `entryjs-system.mjs`
+invariant 12/12. **Open:** in 2 of 5 full runs M7 timed out; the recurrence showed the counter
+at 12 instead of 10, i.e. two more arrivals counted over the bound. M7/M8 now wait for an empty
+pending queue before starting and print `pendingAtStart`; 3/3 full runs passed after that, all
+with `pendingAtStart=0`, so leftover queued arrivals are a hypothesis, not a confirmed cause; `entryjs-system.mjs`
 pass; `entryjs-smoke.mjs` with phase 3/real timeout/touch pass (2/2 reruns; one earlier run
 failed before the project started because the player's debug panel covered `#start-gate`).
 
