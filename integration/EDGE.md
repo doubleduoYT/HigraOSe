@@ -8,8 +8,14 @@ geometry, audible sound, official Entry Offline import/re-save or real-device ti
 ```sh
 node integration/entryjs-edge.mjs /path/to/pinned-tess /path/to/playwright/index.mjs \
   /path/to/chromium /private/unpacked-candidate
-# EDGE_ONLY=PMVBA selects phone / messages / VFS / boot / music-app+scene-sweep groups.
+# EDGE_ONLY=PMVBAK selects phone / messages / VFS / boot / music-app+scene-sweep / shell-keyboard groups.
+# EDGE_K_LATE_ONLY=1 skips K1 (useful on candidates where K1 stops the engine).
+# EDGE_DEBUG=1 prints page console errors and the reported runtime error.
 ```
+
+The K group uses Playwright keyboard events sent to the page (real DOM key events, still not a
+physical device or IME). It runs last because an Entry runtime error stops the whole engine; a
+case that cannot run for that reason is a `FAIL` ("not run"), never a pass.
 
 Each case is one of three kinds and the summary counts them separately:
 
@@ -51,9 +57,20 @@ The process exits non-zero on any `FAIL`.
 | B2 | normative | Fresh boot resets call/message histories | PASS | PASS |
 | A1 | normative | Music app: startStop pause/play, next/prev keep playing | PASS | PASS |
 | S1 | invariant | Every one of the 17 scenes starts without an Entry runtime error | PASS | PASS |
-| R1 | invariant | No Entry runtime error during the whole run | PASS | PASS |
+| K0 | info | Shell scene start: `셸 활성화` = 1 after ~0.1 s, banner and prompt finish ~1.5–1.8 s | – | same |
+| K1 | normative | Command + Enter typed while the start banner prints: engine keeps running, prompt returns | – | **FAIL** (runtime error in `func_fcgm`, engine stopped; #42) |
+| K2 | normative | Command typed after the prompt is created exactly once | – | not run after K1; PASS alone (`EDGE_K_LATE_ONLY=1`) |
+| K3 | normative | Enter typed while a previous command's output prints: engine keeps running, prompt returns | – | **FAIL** alone (same error; #42) |
+| R1 | invariant | No Entry runtime error during the whole run | PASS | PASS without K; **FAIL** with K (#42) |
 
-Totals: UT2 candidate normative 17/17, invariant 11/11, info 5. #36 candidate normative 11/17.
+Totals without K (`EDGE_ONLY=PMVBA`): UT2 candidate normative 17/17, invariant 11/11, info 5.
+#36 candidate normative 11/17. With K: UT2 normative 17/20, invariant 10/11.
+
+K1/K3 reproduce a pre-existing shell bug (#42): `func_fcgm` prints one character per frame
+with the global index `셸 출력 i`, so a second concurrent call (the keyboard handler) resets it
+and the first call's `char_at` reads past its string; Entry then stops the project. The same
+failure was reproduced on User Test 1, and `func_fcgm` is byte-identical to the baseline. The fix
+is a separate candidate (branch `claude/shell-print-lock`); UT1/UT2 stay frozen.
 
 ## Fixes in this candidate (additive; 220/320 unchanged)
 
@@ -68,9 +85,9 @@ forcibly unlocked, so a partial write is never committed.
 
 ## Limits
 
-- The 1.5 s settle after `셸 활성화` in `entryjs-system.mjs` is a harness workaround (3/6 → 6/6
-  runs). It does not prove that real input cannot hit the shell start-up race; a readiness
-  condition is future work.
+- The harnesses now wait for a readiness condition instead of a fixed 1.5 s: `셸 활성화` = 1,
+  the screen ends with the `$ ` prompt, and it is unchanged for 150 ms. Injected shell lines
+  still only start after that; K1/K3 cover real key events that arrive earlier.
 - Not covered: overflow notice for more than 100 pending arrivals (follow-up), music ownership
   when the user changes music during a call (P3, follow-up), arrivals raised outside `mesg`
   (Entry delivers signals only to the current scene), functional HGAI output, IME.
