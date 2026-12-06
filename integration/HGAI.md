@@ -24,14 +24,15 @@ then a known synthetic question checks that re-entry can answer again.
 
 The local server blocks API and browser-report requests. External requests
 are blocked except for intercepted vendor asset responses. Logs contain
-counts, modes and measurements. The fallback benchmark starts when the input
+counts, modes and measurements. Full-answer parity is checked on the row
+captured when the next input is ready. The fallback benchmark starts when the input
 is submitted and samples these events in the renderer:
 
 | Metric | Event observed |
 | --- | --- |
 | `generationStartMs` | The search misses and the V7 loading row appears |
 | `firstPieceMs` | The first nonempty text appears in the V7 row |
-| `finalPieceMs` | The completed nonempty V7 row replaces the cursor |
+| `nonCursorObservedMs` | First sampled nonempty V7 row without the cursor |
 | `inputReadyMs` | The next input opens |
 | `scriptTicks`, `scriptMs` | HGAI2 object updates and the synchronous time spent in them |
 | `searchTicks`, `searchScriptMs` | The same script measurements at the generation-start sample |
@@ -69,8 +70,13 @@ advanced, then checks a normal lookup after re-entry. To run one pair, also set 
 The experiment enables EntryJS turbo only inside each accelerated HGAI2
 compute callback and restores the original flag in `finally`. Both turns
 must reach local generation and finish with nonempty, identical answers.
-The comparison happens in the browser. The report includes the schedule
-and phase timings. The experiment does not change the project archive,
+The comparison happens in the browser. Use `HGAI_ONLY='scheduler reverse-order'` with the experiment flag to
+reverse every pair. Individual labels also work, such as
+`scheduler reverse-order symbol`. Each pair checks non-dialog list lengths.
+The Back case measures the observed scene-exit latency and counts HGAI2 and
+other object updates off-scene. The callback probe checks the turbo flag
+at observed boundaries. It cannot observe asynchronous work outside the callback.
+The report includes the schedule and phase timings. The experiment does not change the project archive,
 player installation or normal suite.
 
 ## Official Entry Offline comparison

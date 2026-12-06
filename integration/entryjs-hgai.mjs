@@ -9,6 +9,7 @@ const [upstream, playwright, chromiumPath, root] = process.argv.slice(2);
 if (!root) throw new Error("usage: node entryjs-hgai.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
 let server;
 let browser;
+let restoreCompute;
 try {
   const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
   const { serveProject } = await local(upstream, "packages/player/index.ts");
@@ -72,10 +73,11 @@ try {
     null, { timeout });
   const snapshot = () => page.evaluate((ids) => ids.map((id) =>
     Entry.variableContainer.getList(id)?.getArray().length ?? null), lists);
-  async function ask(value, turbo = false) {
+  async function ask(value, turbo = false, sampleDelayMs = 0) {
     await ready();
-    await page.evaluate(({ value, turbo, dialog, position, promptIndex }) => {
+    await page.evaluate(({ value, turbo, sampleDelayMs, dialog, position, promptIndex }) => {
       cancelAnimationFrame(window.hgaiTurn?.frame);
+      clearTimeout(window.hgaiTurn?.sampleTimer);
       const state = { started: performance.now(), hidden: false, ticks: 0, scriptTicks: 0, scriptMs: 0, turbo };
       window.hgaiTurn = state;
       const elapsed = () => Math.round(performance.now() - state.started);
@@ -101,7 +103,7 @@ try {
             }
             const body = answer.slice("[HGAI/G] ".length);
             if (body.replace(/▌$/, "").length) state.firstPieceMs ??= elapsed();
-            if (body.length && !body.endsWith("▌")) state.finalPieceMs ??= elapsed();
+            if (body.length && !body.endsWith("▌")) state.nonCursorObservedMs ??= elapsed();
           }
           if (!field._isHidden && /^\[HGAI(?:\/[G~R])?\] /.test(answer) &&
               answer !== "[HGAI] 생각 중▌" && !answer.endsWith("▌")) {
@@ -114,8 +116,10 @@ try {
       };
       field.value(value);
       Entry.dispatchEvent("canvasInputComplete");
-      sample();
-    }, { value, turbo, dialog, position: generationVars[0], promptIndex: generationVars[1] });
+      state.hidden = field._isHidden;
+      if (sampleDelayMs) state.sampleTimer = setTimeout(sample, sampleDelayMs);
+      else sample();
+    }, { value, turbo, sampleDelayMs, dialog, position: generationVars[0], promptIndex: generationVars[1] });
   }
 
   async function result(expected, prefix = "[HGAI] ") {
@@ -135,7 +139,7 @@ try {
     const observation = await page.evaluate(({ dialog, mode, found, searchNumber, expected, prefix }) => {
       const rows = Entry.variableContainer.getList(dialog).getArray();
       const answer = String(rows.at(-1)?.data ?? "");
-      const { generationStartMs, firstPieceMs, finalPieceMs, inputReadyMs, ticks,
+      const { generationStartMs, firstPieceMs, nonCursorObservedMs, inputReadyMs, ticks,
         scriptTicks, scriptMs, searchTicks, searchScriptMs, turbo } = window.hgaiTurn;
       return {
         match: expected === undefined || answer === prefix + expected,
@@ -145,7 +149,7 @@ try {
         mode: Number(Entry.variableContainer.getVariable(mode).getValue()),
         found: Number(Entry.variableContainer.getVariable(found).getValue()),
         searchNumber: Number(Entry.variableContainer.getVariable(searchNumber).getValue()),
-        generationStartMs, firstPieceMs, finalPieceMs, inputReadyMs, sampleFrames: ticks,
+        generationStartMs, firstPieceMs, nonCursorObservedMs, inputReadyMs, sampleFrames: ticks,
         turbo, scriptTicks, scriptMs: Math.round(scriptMs), searchTicks, searchScriptMs,
       };
     }, { dialog, mode, found, searchNumber, expected, prefix });
@@ -215,11 +219,23 @@ try {
   await page.evaluate((id) => {
     const object = Entry.container.getObject(id);
     const compute = Entry.engine.computeFunction;
+    const stockTurbo = Entry.isTurbo;
+    const probe = { chatCalls: 0, otherCalls: 0, flagLeaks: 0 };
+    window.hgaiComputeProbe = probe;
+    window.hgaiRestoreCompute = () => { Entry.engine.computeFunction = compute; };
     Entry.engine.computeFunction = function (candidate) {
+      if (Entry.isTurbo !== stockTurbo) probe.flagLeaks++;
       const state = window.hgaiTurn;
-      if (candidate !== object || !state || state.inputReadyMs !== undefined) {
-        return compute.call(this, candidate);
+      if (candidate !== object) {
+        probe.otherCalls++;
+        try {
+          return compute.call(this, candidate);
+        } finally {
+          if (Entry.isTurbo !== stockTurbo) probe.flagLeaks++;
+        }
       }
+      probe.chatCalls++;
+      if (!state || state.inputReadyMs !== undefined) return compute.call(this, candidate);
       const start = performance.now();
       const previousTurbo = Entry.isTurbo;
       if (state.turbo) Entry.isTurbo = true;
@@ -227,17 +243,21 @@ try {
         return compute.call(this, candidate);
       } finally {
         if (state.turbo) Entry.isTurbo = previousTurbo;
+        if (Entry.isTurbo !== stockTurbo) probe.flagLeaks++;
         state.scriptTicks++;
         state.scriptMs += performance.now() - start;
       }
     };
   }, chat.id);
+  restoreCompute = () => page.evaluate(() => window.hgaiRestoreCompute());
+  const computeProbe = () => page.evaluate(() => window.hgaiComputeProbe);
   const lengths = await snapshot();
   const cases = [];
   const compareSchedulers = process.env.HGAI_COMPARE_SCHEDULERS === "1";
   const only = process.env.HGAI_ONLY;
   async function check(name, run, comparison = false) {
-    if (comparison !== compareSchedulers || (only && !name.includes(only))) return;
+    if (comparison !== compareSchedulers || (only && !name.includes(only)) ||
+        (!only && name.startsWith("scheduler reverse-order"))) return;
     console.log("RUN " + name);
     try {
       await run();
@@ -250,6 +270,7 @@ try {
       await page.evaluate(() => {
         if (window.hgaiTurn) {
           cancelAnimationFrame(window.hgaiTurn.frame);
+          clearTimeout(window.hgaiTurn.sampleTimer);
           window.hgaiTurn.turbo = false;
         }
       });
@@ -352,19 +373,22 @@ try {
   });
   async function compareGeneratedAnswers(question, firstTurbo, secondTurbo) {
     const complete = (turn) => turn.hasPrefix && turn.mode === 0 && turn.bodyLength > 0 &&
-      turn.generationStartMs <= turn.firstPieceMs && turn.firstPieceMs <= turn.finalPieceMs &&
-      turn.finalPieceMs <= turn.inputReadyMs && turn.searchTicks > 0 &&
+      turn.generationStartMs <= turn.firstPieceMs && turn.firstPieceMs <= turn.nonCursorObservedMs &&
+      turn.nonCursorObservedMs <= turn.inputReadyMs && turn.searchTicks > 0 &&
       turn.scriptTicks >= turn.searchTicks;
+    const beforeLists = await snapshot();
     const beforeTurbo = await page.evaluate(() => Boolean(Entry.isTurbo));
     assert.equal(beforeTurbo, false, "Expected stock scheduling at the start of the case");
     const first = await submit(question, undefined, "[HGAI/G] ", firstTurbo);
     assert.ok(complete(first));
+    assert.deepEqual(await snapshot(), beforeLists);
     await page.evaluate((id) => {
       window.hgaiComparisonAnswer = Entry.variableContainer.getList(id).getArray().at(-1).data;
     }, dialog);
     try {
       const second = await submit(question, undefined, "[HGAI/G] ", secondTurbo);
       assert.ok(complete(second));
+      assert.deepEqual(await snapshot(), beforeLists);
       assert.ok(await page.evaluate((id) => !Entry.isTurbo && window.hgaiComparisonAnswer ===
         Entry.variableContainer.getList(id).getArray().at(-1).data, dialog));
     } finally {
@@ -372,15 +396,19 @@ try {
     }
   }
   await check("unknown question generated locally", () => compareGeneratedAnswers("§", false, false));
-  await check("scheduler comparison symbol", () => compareGeneratedAnswers("§", true, false), true);
-  await check("scheduler comparison Korean unknown-token", () =>
-    compareGeneratedAnswers("뛟", false, true), true);
-  await check("scheduler comparison Korean vocabulary", async () => {
-    const input = "졸";
-    const vocabulary = project.variables.find((item) => item.name === "V7_input_chars").array;
-    assert.ok(vocabulary.some(({ data }) => data === input));
-    await compareGeneratedAnswers(input, false, true);
-  }, true);
+  for (const [label, input, inVocabulary, turboFirst] of [
+    ["symbol", "§", false, true],
+    ["Korean unknown-token", "뛟", false, false],
+    ["Korean vocabulary", "졸", true, false],
+  ]) {
+    const compareOrder = async (firstTurbo) => {
+      const vocabulary = project.variables.find((item) => item.name === "V7_input_chars").array;
+      assert.equal(vocabulary.some(({ data }) => data === input), inVocabulary);
+      await compareGeneratedAnswers(input, firstTurbo, !firstTurbo);
+    };
+    await check(`scheduler comparison ${label}`, () => compareOrder(turboFirst), true);
+    await check(`scheduler reverse-order ${label}`, () => compareOrder(!turboFirst), true);
+  }
   async function checkBackDuringGeneration(turbo = false) {
     await ask("zqxvjjqzx", turbo);
     await page.waitForFunction((ids) => {
@@ -392,6 +420,7 @@ try {
     await page.evaluate((id) => {
       cancelAnimationFrame(window.hgaiTurn.frame);
       window.hgaiTurn.turbo = false;
+      window.hgaiBackStarted = performance.now();
       Entry.engine.fireEventOnEntity("when_object_click_canceled", Entry.container.getObject(id).entity);
     }, back.id);
     await page.waitForFunction((id) => Entry.scene.selectedScene.id === id,
@@ -404,9 +433,16 @@ try {
       if (capture) window.interruptedState = state;
       return window.interruptedState === state;
     }, { dialog, ids: generationVars, capture });
+    const observedExitMs = await page.evaluate(() => Math.round(performance.now() - window.hgaiBackStarted));
     await stable(true);
+    const before = await computeProbe();
     await page.waitForTimeout(2500);
+    const after = await computeProbe();
     assert.ok(await stable(false));
+    assert.equal(after.chatCalls, before.chatCalls);
+    assert.ok(after.otherCalls > before.otherCalls);
+    console.log(JSON.stringify({ observedExitMs, offSceneChatCalls: after.chatCalls - before.chatCalls,
+      offSceneOtherCalls: after.otherCalls - before.otherCalls }));
     assert.equal(await page.evaluate(() => Boolean(Entry.isTurbo)), false);
     await scene("HGAI4");
     await fixture(question, answer, async () => {
@@ -418,7 +454,8 @@ try {
   await check("scheduler comparison Back", () => checkBackDuringGeneration(true), true);
   await check("conversation cap across repeated questions", () => fixture(question, answer, async () => {
     for (let index = 0; index < 10; index++) {
-      const actual = await submit(question, answer);
+      await ask(question, false, index >= 8 ? 100 : 0);
+      const actual = await result(answer);
       assert.ok(actual.match && actual.rows <= 18);
     }
     assert.equal(await rowCount(), 18);
@@ -435,11 +472,19 @@ try {
   assert.ok(cases.length > 0, "No HGAI checks matched");
   console.log(`HGAI ${cases.filter(Boolean).length}/${cases.length}`);
   if (runtimeErrors) console.error("FAIL Entry runtime errors: " + runtimeErrors);
-  if (cases.includes(false) || runtimeErrors) process.exitCode = 1;
+  const { otherCalls, flagLeaks } = await computeProbe();
+  console.log(JSON.stringify({ otherCalls, flagLeaks }));
+  if (cases.includes(false) || runtimeErrors || flagLeaks || !otherCalls) process.exitCode = 1;
 } catch {
   console.error("FAIL HGAI setup or runtime interruption");
   process.exitCode = 1;
 } finally {
+  try {
+    await restoreCompute?.();
+  } catch {
+    console.error("FAIL restore Entry compute callback");
+    process.exitCode = 1;
+  }
   const cleanup = await Promise.allSettled([browser?.close(), server?.close()]);
   if (cleanup.some(({ status }) => status === "rejected")) {
     console.error("FAIL HGAI resource cleanup");
