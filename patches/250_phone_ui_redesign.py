@@ -66,7 +66,9 @@ def apply(ctx):
     style(ctx, SCENE, HOST, visible=True)
     for i, tab in enumerate(TAB_SCENES):
         x = -80 + 80 * i
-        text(f"전화 탭 {tab}", tab, x, 88, colour="#7b8aa3", visible=tab != "연락처", button=True)
+        # A painted background keeps the native hit area across the gaps between glyphs.
+        text(f"전화 탭 {tab}", tab, x, 88, colour="#62718a", bg="#eef2f7",
+             visible=tab != "연락처", button=True)
         text(f"전화 탭 {tab} 선택", f" {tab} ", x, 88, colour="#ffffff", bg=NAVY, visible=tab == "연락처",
              button=True)
     style(ctx, SCENE, "전화 상태 표시", y=62, visible=False)
