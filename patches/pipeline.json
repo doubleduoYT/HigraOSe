@@ -99,11 +99,13 @@
         23
       ],
       "patches": [
-        "phone-ui-redesign"
+        "phone-ui-redesign",
+        "messages-ui-redesign"
       ],
       "requires": [
         "communications",
-        "phone"
+        "phone",
+        "messages"
       ],
       "pictures": "assets/comm-ui/manifest.json"
     }

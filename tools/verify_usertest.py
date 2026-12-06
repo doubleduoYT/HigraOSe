@@ -88,10 +88,20 @@ SHELL_LOCK_SCALARS = {
 }
 
 
-# Communication UI redesign scope (250, #22): screen state of the phone app.
+# Communication UI redesign scope (250 #22, 350 #23): screen and slot state of both apps.
 COMM_UI_SCALARS = {
     "전화 탭": "연락처",
     "전화 화면": "",
+    "문자 화면": "",
+    "문자 선택 모드": 0,
+    "문자 칸 1": 0,
+    "문자 칸 2": 0,
+    "문자 칸 3": 0,
+    "문자 칸 4": 0,
+    "문자 칸 탐색": 0,
+    "문자 칸 남은 수": 0,
+    "문자 미리보기 1 탐색": 0,
+    "문자 미리보기 2 탐색": 0,
 }
 COMM_UI_MANIFEST = "assets/comm-ui/manifest.json"
 
