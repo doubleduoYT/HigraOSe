@@ -95,10 +95,15 @@
     {
       "name": "input",
       "issues": [
-        42
+        42,
+        44
       ],
       "patches": [
-        "shell-key-queue"
+        "shell-key-queue",
+        "shell-command-lock"
+      ],
+      "requires": [
+        "shell"
       ]
     }
   ],

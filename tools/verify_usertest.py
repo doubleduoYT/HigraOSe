@@ -88,9 +88,11 @@ SHELL_LOCK_SCALARS = {
 }
 
 
-# Shell key queue scope (430, #42): an empty queue and a zero drop counter.
+# Input stage scope (430 key queue #42, 440 command lock #44): an empty queue, a zero drop
+# counter and a free command lock.
 KEY_QUEUE_SCALARS = {
     "셸 키 누락 수": 0,
+    "셸 명령 잠금": 0,
 }
 KEY_QUEUE_LISTS = {
     "셸 키 대기열": [],
@@ -133,7 +135,7 @@ def check_session_state(project, catalog, *, phase3=False, followup=False, shell
         name = item.get("name", "")
         if name.startswith(("전화 ", "문자 ", "통신 ")):
             require(name in known, "unreviewed communication state")
-        if name.startswith("셸 키"):
+        if name.startswith(("셸 키", "셸 명령 잠금")):
             require(name in known, "unreviewed shell key state")
         if phase3 and name.startswith("셸 경로"):
             require(name in known, "unreviewed shell path scratch state")
