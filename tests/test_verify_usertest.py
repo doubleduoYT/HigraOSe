@@ -152,6 +152,21 @@ class CleanStateTests(unittest.TestCase):
                 verifier.verify(Path("baseline.ent"), Path("candidate.ent"), followup=True)
             read.assert_not_called()
 
+    def test_followup_implies_phase3(self):
+        project = fixture()
+        for name, value in (("문자 도착 대기", 0), ("셸 경로 원문", ""),
+                            ("셸 경로 위치", 0), ("셸 경로 조각", ""),
+                            ("셸 경로 무효", 0), *verifier.FOLLOWUP_SCALARS.items()):
+            project["variables"].append({
+                "name": name, "value": value, "variableType": "variable",
+                "isCloud": False, "isRealTime": False,
+            })
+        # followup=True alone checks the Phase 3 scalars too.
+        verifier.check_session_state(project, CATALOG, followup=True)
+        record(project, "문자 도착 대기")["value"] = 2
+        with self.assertRaises(verifier.VerificationError):
+            verifier.check_session_state(project, CATALOG, followup=True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -86,8 +86,10 @@ FOLLOWUP_SCALARS = {
 def check_session_state(project, catalog, *, phase3=False, followup=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
+    The follow-up scope implies the Phase 3 scope.
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
+    phase3 = phase3 or followup
     lists = initial_lists(catalog)
     scalars = dict(INITIAL_SCALARS)
     if phase3:
