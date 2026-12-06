@@ -129,7 +129,9 @@ class Screen:
         self.ctx.add_thread(self.ctx.object(self.scene, name),
                             [b.block("when_message_cast", None, self.signal), *body])
         if poll:
-            check = b.choose(self.on(screens, extra), [b.block("show", None)], [b.block("hide", None)])
+            # A block dict may appear only once in the project: the poll gets its own copy of `extra`.
+            again = self.ctx.clone(extra) if extra is not None else None
+            check = b.choose(self.on(screens, again), [b.block("show", None)], [b.block("hide", None)])
             b.start(self.scene, name, b.block("repeat_inf", None, None, bodies=(
                 [check, b.block("wait_second", b.block("number", "0.1"), None)],)))
 
