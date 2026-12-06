@@ -124,8 +124,13 @@ def _check_name(name: str) -> None:
 
 
 def iter_members(path: Path) -> Iterator[tuple[tarfile.TarInfo, bytes | None]]:
-    """(멤버, 데이터) 를 순서대로 낸다. 일반 파일·디렉터리·앞선 일반 파일을 가리키는 하드링크만 허용."""
+    """(멤버, 데이터) 를 순서대로 낸다. 일반 파일·디렉터리·앞선 일반 파일을 가리키는 하드링크만 허용.
+
+    같은 경로가 두 번 나오면(종류가 달라도) 거부한다. tar 는 나중 멤버가 앞의 것을 덮어쓰므로
+    읽는 도구마다 다른 내용을 볼 수 있기 때문이다.
+    """
     regular: set[str] = set()
+    seen: set[str] = set()
     total = 0
     count = 0
     with tarfile.open(path, "r:gz") as tar:
@@ -134,6 +139,10 @@ def iter_members(path: Path) -> Iterator[tuple[tarfile.TarInfo, bytes | None]]:
             if count > MAX_MEMBERS:
                 raise PrivacyError("멤버 수 상한 초과")
             _check_name(m.name)
+            key = m.name.rstrip("/")
+            if key in seen:
+                raise PrivacyError(f"중복 아카이브 경로: {m.name!r}")
+            seen.add(key)
             if m.isdir():
                 yield m, None
             elif m.islnk():
@@ -155,10 +164,14 @@ def iter_members(path: Path) -> Iterator[tuple[tarfile.TarInfo, bytes | None]]:
 
 
 def read_project_bytes(path: Path) -> bytes:
+    """project.json 바이트. 아카이브 전체를 검사한 뒤에 돌려준다(뒤쪽 중복·잘못된 멤버도 거부)."""
+    found = None
     for m, data in iter_members(path):
         if m.name == PROJECT and data is not None:
-            return data
-    raise PrivacyError(f"{PROJECT} 없음")
+            found = data
+    if found is None:
+        raise PrivacyError(f"{PROJECT} 없음")
+    return found
 
 
 def member_digest(path: Path) -> dict:
