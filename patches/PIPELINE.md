@@ -48,3 +48,14 @@ For the first user test see [USERTEST.md](../integration/USERTEST.md). Extract t
 `input` runs after `system` and leaves stages 1–6 byte-identical (#43 stays `2d6e3ca8…`).
 It routes shell keys through an ordered bounded queue; see `integration/KEY_QUEUE.md`.
 Verify with `python3 tools/verify_usertest.py BASELINE 07-input.ent --key-queue --expected-sha256 HASH`.
+
+## UI stage (`07-ui.ent`, #22 #23 redesign)
+
+The `ui` stage runs after `system` and leaves stages 1–6 byte-identical (the #43 candidate keeps
+its SHA-256). It adds the pictures listed in `assets/comm-ui/manifest.json`: each file's SHA-256
+and size are checked before it is written to `temp/aa/bb/image/` and `temp/aa/bb/thumb/`.
+All pictures are original (drawn with PIL by `assets/comm-ui/build.py`); no HG OS 2 artwork.
+Verify with `python3 tools/verify_usertest.py BASELINE 07-ui.ent --comm-ui --expected-sha256 HASH`.
+
+In the UT3 integration build the stages run `system`, `input`, `ui`: the UI file is `08-ui.ent`
+and is verified with both `--key-queue --comm-ui`.

@@ -97,14 +97,46 @@ KEY_QUEUE_LISTS = {
 }
 
 
+
+# Communication UI redesign scope (250 #22, 350 #23): screen and slot state of both apps.
+COMM_UI_SCALARS = {
+    "전화 탭": "연락처",
+    "전화 화면": "",
+    "문자 화면": "",
+    "문자 선택 모드": 0,
+    "문자 칸 1": 0,
+    "문자 칸 2": 0,
+    "문자 칸 3": 0,
+    "문자 칸 4": 0,
+    "문자 칸 탐색": 0,
+    "문자 칸 남은 수": 0,
+    "문자 미리보기 1 탐색": 0,
+    "문자 미리보기 2 탐색": 0,
+}
+COMM_UI_MANIFEST = "assets/comm-ui/manifest.json"
+
+
+def comm_ui_members():
+    """Archive members the UI stage adds: each picture's image and thumbnail, with SHA-256."""
+    manifest = json.loads((ROOT / COMM_UI_MANIFEST).read_text(encoding="utf-8"))
+    members = {}
+    for spec in manifest["pictures"].values():
+        name = spec["filename"]
+        require(re.fullmatch(r"[0-9a-f]{32}", name) is not None, "UI picture manifest is malformed")
+        for kind in ("image", "thumb"):
+            members[f"temp/{name[:2]}/{name[2:4]}/{kind}/{name}.png"] = spec["sha256"]
+    return members
+
+
+
 def check_session_state(project, catalog, *, phase3=False, followup=False, shell_lock=False,
-                        key_queue=False):
+                        key_queue=False, comm_ui=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
     Each later scope implies the earlier ones (shell_lock -> followup -> phase3).
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
-    shell_lock = shell_lock or key_queue
+    shell_lock = shell_lock or key_queue or comm_ui
     followup = followup or shell_lock
     phase3 = phase3 or followup
     lists = initial_lists(catalog)
@@ -125,6 +157,8 @@ def check_session_state(project, catalog, *, phase3=False, followup=False, shell
         scalars.update(SHELL_LOCK_SCALARS)
     if key_queue:
         scalars.update(KEY_QUEUE_SCALARS)
+    if comm_ui:
+        scalars.update(COMM_UI_SCALARS)
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
@@ -183,8 +217,8 @@ def check_fresh_vfs(before, after):
 
 
 def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False,
-           shell_lock=False, key_queue=False):
-    shell_lock = shell_lock or key_queue
+           shell_lock=False, key_queue=False, comm_ui=False):
+    shell_lock = shell_lock or key_queue or comm_ui
     followup = followup or shell_lock
     phase3 = phase3 or followup
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
@@ -236,13 +270,22 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
     require(all(built["content"].get(name) == digest
                 for name, digest in prior["content"].items()), "original asset changed")
     ringtone = pipeline["ringtone"]
-    require(built["content"].keys() - prior["content"].keys() == {ringtone["file"]},
+    added = {ringtone["file"]: ringtone["sha256"]} | (comm_ui_members() if comm_ui else {})
+    require(built["content"].keys() - prior["content"].keys() == added.keys(),
             "unexpected added archive member")
+    require(all(built["content"][name] == digest for name, digest in added.items()),
+            "added archive member SHA-256 mismatch")
+    if comm_ui:
+        known_urls = {pic.get("fileurl") for o in before["objects"]
+                      for pic in (o.get("sprite") or {}).get("pictures", [])} | set(added)
+        require(all(pic.get("fileurl") in known_urls for o in after["objects"]
+                    for pic in (o.get("sprite") or {}).get("pictures", [])),
+                "picture refers to an unreviewed file")
     require(built["content"][ringtone["file"]] == ringtone["sha256"],
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
     check_session_state(after, catalog, phase3=phase3, followup=followup, shell_lock=shell_lock,
-                        key_queue=key_queue)
+                        key_queue=key_queue, comm_ui=comm_ui)
     if phase3:
         check_fresh_vfs(before, after)
         # Boot scratch list is retained for compatibility, but no session growth
@@ -266,10 +309,13 @@ if __name__ == "__main__":
                         help="Accept the shell print lock scope, #42 (implies --followup)")
     parser.add_argument("--key-queue", action="store_true",
                         help="Accept the shell key queue scope, #42 (implies --shell-lock)")
+    parser.add_argument("--comm-ui", action="store_true",
+                        help="Accept the communication UI redesign scope (implies --shell-lock)")
     args = parser.parse_args()
     try:
         verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3,
-               followup=args.followup, shell_lock=args.shell_lock, key_queue=args.key_queue)
+               followup=args.followup, shell_lock=args.shell_lock, key_queue=args.key_queue,
+               comm_ui=args.comm_ui)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):

@@ -198,3 +198,34 @@ class PatchToolTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PictureManifestTest(unittest.TestCase):
+    """Synthetic manifest: the pipeline adds only files whose SHA-256 matches."""
+
+    def build(self, root: Path, tamper: bool = False, name: str = "0" * 32) -> dict:
+        import hashlib
+        (root / "patches").mkdir()
+        (root / "pics").mkdir()
+        data = b"synthetic-picture"
+        (root / "pics" / "a.png").write_bytes(data + (b"!" if tamper else b""))
+        manifest = {"pictures": {"a": {"source": "a.png", "filename": name,
+                                       "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+                                       "width": 1, "height": 1}}}
+        (root / "pics" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return {"name": "ui", "pictures": "pics/manifest.json"}
+
+    def test_paths_and_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = self.build(Path(tmp))
+            files = ent_patch.picture_assets(Path(tmp) / "patches", stage)
+            self.assertEqual(set(files), {"temp/00/00/image/" + "0" * 32 + ".png",
+                                          "temp/00/00/thumb/" + "0" * 32 + ".png"})
+        self.assertEqual(ent_patch.picture_assets(Path("."), {"name": "x"}), {})
+
+    def test_tampered_or_malformed_rejected(self):
+        for kwargs in ({"tamper": True}, {"name": "../x"}, {"name": "A" * 32}):
+            with self.subTest(**kwargs), tempfile.TemporaryDirectory() as tmp:
+                stage = self.build(Path(tmp), **kwargs)
+                with self.assertRaises(ent_patch.PatchError):
+                    ent_patch.picture_assets(Path(tmp) / "patches", stage)

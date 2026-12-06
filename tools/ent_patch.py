@@ -22,6 +22,7 @@ import hashlib
 import importlib.util
 import tempfile
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Iterator
@@ -437,6 +438,37 @@ def _apply_bytes(raw: bytes, mods: list) -> tuple[bytes, list[dict]]:
     return P.dumps_preserving(project), log
 
 
+def picture_paths(filename: str) -> tuple[str, str]:
+    """Entry stores a picture at temp/aa/bb/image/<name>.png with a thumbnail beside it."""
+    base = f"temp/{filename[:2]}/{filename[2:4]}"
+    return f"{base}/image/{filename}.png", f"{base}/thumb/{filename}.png"
+
+
+def load_pictures(patch_dir: Path, manifest: str) -> dict:
+    """Read a stage's picture manifest (repository-relative) and check every file's SHA-256."""
+    path = (patch_dir.parent / manifest).resolve()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    pictures = {}
+    for name, spec in data["pictures"].items():
+        if not re.fullmatch(r"[0-9a-f]{32}", spec["filename"]) or "/" in spec["source"]:
+            raise PatchError(f"그림 manifest 항목이 올바르지 않음: {name}")
+        raw = (path.parent / spec["source"]).read_bytes()
+        if len(raw) != spec["bytes"] or hashlib.sha256(raw).hexdigest() != spec["sha256"]:
+            raise PatchError(f"그림 SHA-256 또는 크기가 다름: {name}")
+        pictures[name] = dict(spec, data=raw)
+    return pictures
+
+
+def picture_assets(patch_dir: Path, stage: dict) -> dict:
+    if not stage.get("pictures"):
+        return {}
+    files = {}
+    for spec in load_pictures(patch_dir, stage["pictures"]).values():
+        image, thumb = picture_paths(spec["filename"])
+        files[image] = files[thumb] = spec["data"]
+    return files
+
+
 def cmd_pipeline(args) -> int:
     """baseline → 단계별 누적 파일과, 단계 하나만 적용한 단독 파일을 만든다."""
     patch_dir = Path(args.patch_dir)
@@ -473,13 +505,16 @@ def cmd_pipeline(args) -> int:
             sm, _ = stage_mods(mods, st["patches"])
             cum = output / f"{number:02d}-{st['name']}.ent"
             new_raw, log = _apply_bytes(cur_raw, sm)
-            stage_assets = assets if st["name"] == "phone" else None
-            P.write_archive(cur_src, cum, new_raw, assets=stage_assets)
+            stage_assets = {**(assets if st["name"] == "phone" else {}), **picture_assets(patch_dir, st)}
+            P.write_archive(cur_src, cum, new_raw, assets=stage_assets or None)
             alone = output / f"only-{st['name']}.ent"
             prerequisite_ids = [patch for name in st.get("requires", []) for patch in names[name]["patches"]]
             independent, _ = stage_mods(mods, prerequisite_ids + st["patches"])
             alone_raw, _ = _apply_bytes(base_raw, independent)
-            P.write_archive(src, alone, alone_raw, assets=stage_assets)
+            alone_assets = {**(assets if "phone" in [st["name"], *st.get("requires", [])] else {}),
+                            **{k: v for name in st.get("requires", []) for k, v in picture_assets(patch_dir, names[name]).items()},
+                            **picture_assets(patch_dir, st)}
+            P.write_archive(src, alone, alone_raw, assets=alone_assets or None)
             manifest["stages"].append({
                 "stage": st["name"], "patches": st["patches"], "requires": st.get("requires", []),
                 "input_sha256": P.sha256_file(cur_src), "output": cum.name, "output_sha256": P.sha256_file(cum),
