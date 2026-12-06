@@ -290,6 +290,109 @@ class PrivacyTest(unittest.TestCase):
         bad.write_bytes(gzip.compress(raw.getvalue()))
         self.assertEqual(self.run_cli("audit", bad)[0], 1)
 
+def raw_ent(path: Path, members: list[tuple[str, str, bytes | str]]) -> None:
+    """Synthetic .ent: (name, kind, payload) with kind file/dir/link (payload = link target)."""
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for name, kind, payload in members:
+            info = tarfile.TarInfo(name)
+            if kind == "dir":
+                info.type = tarfile.DIRTYPE
+                tar.addfile(info)
+            elif kind == "link":
+                info.type = tarfile.LNKTYPE
+                info.linkname = payload
+                tar.addfile(info)
+            else:
+                info.size = len(payload)
+                tar.addfile(info, io.BytesIO(payload))
+    path.write_bytes(gzip.compress(raw.getvalue()))
+
+
+class DuplicateMemberTest(unittest.TestCase):
+    """A path may appear once: tar lets a later member override an earlier one."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def read_all(self, members):
+        path = self.dir / "x.ent"
+        raw_ent(path, members)
+        return list(ent_privacy.iter_members(path))
+
+    def test_valid_hardlink_and_directories(self):
+        items = self.read_all([("temp", "dir", b""), ("temp/a.mp3", "file", b"bytes"),
+                               ("temp/b.mp3", "link", "temp/a.mp3"), ("temp/project.json", "file", b"{}")])
+        self.assertEqual([m.name for m, _ in items], ["temp", "temp/a.mp3", "temp/b.mp3", "temp/project.json"])
+        self.assertEqual(ent_privacy.member_digest(self.dir / "x.ent")["link_groups"], [["temp/a.mp3", "temp/b.mp3"]])
+
+    def test_duplicate_project_rejected(self):
+        with self.assertRaisesRegex(ent_privacy.PrivacyError, "중복"):
+            self.read_all([("temp", "dir", b""), ("temp/project.json", "file", b"{}"),
+                           ("temp/project.json", "file", b'{"a":1}')])
+        with self.assertRaisesRegex(ent_privacy.PrivacyError, "중복"):
+            ent_privacy.read_project_bytes(self.dir / "x.ent")
+
+    def test_duplicate_asset_rejected(self):
+        with self.assertRaisesRegex(ent_privacy.PrivacyError, "중복"):
+            self.read_all([("temp", "dir", b""), ("temp/a.mp3", "file", b"one"),
+                           ("temp/project.json", "file", b"{}"), ("temp/a.mp3", "file", b"two")])
+
+    def test_cross_type_collision_rejected(self):
+        for members in ([("temp", "dir", b""), ("temp/a", "dir", b""), ("temp/a", "file", b"x")],
+                        [("temp", "dir", b""), ("temp/a", "file", b"x"), ("temp/b", "file", b"y"),
+                         ("temp/b", "link", "temp/a")]):
+            with self.subTest(members=[(n, k) for n, k, _ in members]):
+                with self.assertRaisesRegex(ent_privacy.PrivacyError, "중복"):
+                    self.read_all(members)
+
+    def test_case_folded_collision_rejected(self):
+        with self.assertRaisesRegex(ent_privacy.PrivacyError, "중복"):
+            self.read_all([("temp", "dir", b""), ("temp/Song.mp3", "file", b"a"), ("temp/song.MP3", "file", b"b")])
+
+    def test_parent_must_be_an_earlier_directory(self):
+        for members in ([("temp", "dir", b""), ("temp/x/a.mp3", "file", b"a")],          # no directory entry
+                        [("temp", "dir", b""), ("temp/x", "file", b"f"), ("temp/x/a.mp3", "file", b"a")],
+                        [("temp/a.mp3", "file", b"a")]):                                 # temp itself missing
+            with self.subTest(members=[(n, k) for n, k, _ in members]):
+                with self.assertRaisesRegex(ent_privacy.PrivacyError, "상위 디렉터리"):
+                    self.read_all(members)
+
+    def test_windows_unsafe_names_rejected(self):
+        for name in ("temp/a:b", "temp/CON", "temp/a.", "temp/a ", "temp/a\\b", "temp/a/"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ent_privacy.PrivacyError, "허용하지 않는"):
+                    self.read_all([("temp", "dir", b""), (name, "file", b"x")])
+
+    def test_truncated_and_corrupt_gzip_rejected(self):
+        path = self.dir / "x.ent"
+        raw_ent(path, [("temp", "dir", b""), ("temp/project.json", "file", b"{}" * 2000)])
+        good = path.read_bytes()
+        for label, data in (("truncated", good[:-12]), ("crc", good[:-8] + bytes(8)),
+                            ("garbage", good + b"not-gzip")):
+            with self.subTest(label=label):
+                path.write_bytes(data)
+                with self.assertRaisesRegex(ent_privacy.PrivacyError, "읽기 오류|잘린"):
+                    list(ent_privacy.iter_members(path))
+                with self.assertRaises(ent_privacy.PrivacyError):
+                    ent_privacy.read_project_bytes(path)
+
+    def test_decompressed_stream_is_bounded(self):
+        path = self.dir / "x.ent"
+        raw_ent(path, [("temp", "dir", b""), ("temp/project.json", "file", b"{}"),
+                       ("temp/big.bin", "file", bytes(300_000))])
+        old = ent_privacy.MAX_STREAM
+        ent_privacy.MAX_STREAM = 100_000
+        try:
+            with self.assertRaisesRegex(ent_privacy.PrivacyError, "상한"):
+                list(ent_privacy.iter_members(path))
+        finally:
+            ent_privacy.MAX_STREAM = old
+
 
 if __name__ == "__main__":
     unittest.main()
