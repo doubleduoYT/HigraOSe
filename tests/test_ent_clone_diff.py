@@ -55,7 +55,17 @@ def compare(objects, names=("MusicService",)):
 def write_ent(path, members):
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w") as tf:
+        dirs = set()
         for name, kind, payload in members:
+            # Real archives list each parent directory first; the bounded reader requires it.
+            parts = name.split("/")[:-1]
+            for i in range(1, len(parts) + 1):
+                parent = "/".join(parts[:i])
+                if parent not in dirs:
+                    dirs.add(parent)
+                    entry = tarfile.TarInfo(parent)
+                    entry.type, entry.mode = tarfile.DIRTYPE, 0o755
+                    tf.addfile(entry)
             info = tarfile.TarInfo(name)
             if kind == "link":
                 info.type, info.linkname = tarfile.LNKTYPE, payload
