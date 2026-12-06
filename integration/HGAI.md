@@ -47,10 +47,12 @@ Chromium run exhausted this Cloud session's memory during validation.
 ## Scheduler comparison experiment
 
 Set `HGAI_COMPARE_SCHEDULERS=1` when running the same command. This runs
-a symbol and a Korean synthetic miss twice each, alternating which schedule
-runs first. It also checks native Back after accelerated generation has
-advanced, then checks a normal lookup after re-entry. To run one pair, also set `HGAI_ONLY='scheduler comparison Korean'`
-or `HGAI_ONLY='scheduler comparison symbol'`.
+three synthetic misses twice each, using both scheduler orders. The symbol and
+one Korean input are outside the V7 character vocabulary. The other Korean
+input is in that vocabulary. It also checks native Back after accelerated generation has
+advanced, then checks a normal lookup after re-entry. To run one pair, also set `HGAI_ONLY` to `scheduler comparison symbol`,
+`scheduler comparison Korean unknown-token`, or
+`scheduler comparison Korean vocabulary`.
 
 The experiment enables EntryJS turbo only inside each accelerated HGAI2
 compute callback and restores the original flag in `finally`. Both turns

@@ -334,7 +334,14 @@ try {
   }
   await check("unknown question generated locally", () => compareGeneratedAnswers("§", false, false));
   await check("scheduler comparison symbol", () => compareGeneratedAnswers("§", true, false), true);
-  await check("scheduler comparison Korean", () => compareGeneratedAnswers("뛟", false, true), true);
+  await check("scheduler comparison Korean unknown-token", () =>
+    compareGeneratedAnswers("뛟", false, true), true);
+  await check("scheduler comparison Korean vocabulary", async () => {
+    const input = "졸";
+    const vocabulary = project.variables.find((item) => item.name === "V7_input_chars").array;
+    assert.ok(vocabulary.some(({ data }) => data === input));
+    await compareGeneratedAnswers(input, false, true);
+  }, true);
   async function checkBackDuringGeneration(turbo = false) {
     await ask("zqxvjjqzx", turbo);
     await page.waitForFunction((ids) => {
