@@ -113,7 +113,7 @@ def apply(ctx):
         screen.bind(name, ["연락처"])
     for name in ("전화 최근 표시", "전화 최근 2", "전화 최근 3"):
         screen.bind(name, ["최근"])
-    screen.bind("전화 수신 버튼", tabs, extra=b.state("디버그 모드", 1))
+    screen.bind("전화 수신 버튼", tabs, extra=b.state("디버그 모드", 1), poll=True)
     for name in ("전화 통화 이름", "전화 통화 안내"):
         screen.bind(name, CALLING)
     screen.bind("전화 받기 버튼", ["incoming"])

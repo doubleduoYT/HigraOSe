@@ -229,3 +229,25 @@ class PictureManifestTest(unittest.TestCase):
                 stage = self.build(Path(tmp), **kwargs)
                 with self.assertRaises(ent_patch.PatchError):
                     ent_patch.picture_assets(Path(tmp) / "patches", stage)
+
+    def test_duplicate_filename_rejected(self):
+        """Two manifest entries on one filename would overwrite each other's image/thumb pair."""
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage = self.build(root)
+            other = b"other-picture"
+            (root / "pics" / "b.png").write_bytes(other)
+            manifest = json.loads((root / "pics" / "manifest.json").read_text(encoding="utf-8"))
+            manifest["pictures"]["b"] = {"source": "b.png", "filename": "0" * 32,
+                                         "sha256": hashlib.sha256(other).hexdigest(), "bytes": len(other),
+                                         "width": 1, "height": 1}
+            (root / "pics" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ent_patch.PatchError, "filename 중복"):
+                ent_patch.picture_assets(root / "patches", stage)
+
+    def test_merge_assets_rejects_conflicting_paths(self):
+        self.assertEqual(ent_patch.merge_assets({"a": b"1"}, {"a": b"1", "b": b"2"}), {"a": b"1", "b": b"2"})
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.merge_assets({"a": b"1"}, {"a": b"2"})
+

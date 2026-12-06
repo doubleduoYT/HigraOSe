@@ -116,8 +116,11 @@ class Screen:
             cond = test if cond is None else b.either(cond, test)
         return b.both(cond, extra) if extra is not None else cond
 
-    def bind(self, name, screens, *, extra=None, moves=()):
-        """Show `name` on `screens` (and when `extra` holds); `moves` = [(screens, x, y)]."""
+    def bind(self, name, screens, *, extra=None, moves=(), poll=False):
+        """Show `name` on `screens` (and when `extra` holds); `moves` = [(screens, x, y)].
+
+        `poll` also re-checks every 0.1 s while the scene runs, for an `extra` condition
+        (디버그 모드) that can change without a screen refresh."""
         b = self.b
         body = []
         for where, x, y in moves:
@@ -125,6 +128,10 @@ class Screen:
         body.append(b.choose(self.on(screens, extra), [b.block("show", None)], [b.block("hide", None)]))
         self.ctx.add_thread(self.ctx.object(self.scene, name),
                             [b.block("when_message_cast", None, self.signal), *body])
+        if poll:
+            check = b.choose(self.on(screens, extra), [b.block("show", None)], [b.block("hide", None)])
+            b.start(self.scene, name, b.block("repeat_inf", None, None, bodies=(
+                [check, b.block("wait_second", b.block("number", "0.1"), None)],)))
 
     def cast(self):
         return self.b.block("message_cast", self.signal, None)

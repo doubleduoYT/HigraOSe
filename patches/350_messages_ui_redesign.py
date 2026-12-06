@@ -145,7 +145,7 @@ def apply(ctx):
         screen.bind(name, ["대화"])
     for name in ("문자 삭제 버튼", "문자 선택 취소"):
         screen.bind(name, ["선택"])
-    screen.bind("문자 수신 버튼", ["목록", "대화"], extra=b.state("디버그 모드", 1))
+    screen.bind("문자 수신 버튼", ["목록", "대화"], extra=b.state("디버그 모드", 1), poll=True)
 
     # Entry points.
     b.click(SCENE, "문자 입력창", b.block("message_cast", compose, None))

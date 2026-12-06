@@ -448,15 +448,31 @@ def load_pictures(patch_dir: Path, manifest: str) -> dict:
     """Read a stage's picture manifest (repository-relative) and check every file's SHA-256."""
     path = (patch_dir.parent / manifest).resolve()
     data = json.loads(path.read_text(encoding="utf-8"))
-    pictures = {}
+    pictures, owners = {}, {}
     for name, spec in data["pictures"].items():
         if not re.fullmatch(r"[0-9a-f]{32}", spec["filename"]) or "/" in spec["source"]:
             raise PatchError(f"그림 manifest 항목이 올바르지 않음: {name}")
+        if spec["filename"] in owners:
+            # Two entries on one filename would share temp/aa/bb/{image,thumb}: the later pair would
+            # silently replace the earlier one in the archive.
+            raise PatchError(f"그림 manifest filename 중복: {owners[spec['filename']]}, {name}")
+        owners[spec["filename"]] = name
         raw = (path.parent / spec["source"]).read_bytes()
         if len(raw) != spec["bytes"] or hashlib.sha256(raw).hexdigest() != spec["sha256"]:
             raise PatchError(f"그림 SHA-256 또는 크기가 다름: {name}")
         pictures[name] = dict(spec, data=raw)
     return pictures
+
+
+def merge_assets(*groups: dict) -> dict:
+    """Join extra archive files from several sources; one path may not carry two contents."""
+    merged = {}
+    for group in groups:
+        for path, data in group.items():
+            if path in merged and merged[path] != data:
+                raise PatchError(f"추가 리소스 경로 충돌: {path}")
+            merged[path] = data
+    return merged
 
 
 def picture_assets(patch_dir: Path, stage: dict) -> dict:
@@ -505,15 +521,15 @@ def cmd_pipeline(args) -> int:
             sm, _ = stage_mods(mods, st["patches"])
             cum = output / f"{number:02d}-{st['name']}.ent"
             new_raw, log = _apply_bytes(cur_raw, sm)
-            stage_assets = {**(assets if st["name"] == "phone" else {}), **picture_assets(patch_dir, st)}
+            stage_assets = merge_assets(assets if st["name"] == "phone" else {}, picture_assets(patch_dir, st))
             P.write_archive(cur_src, cum, new_raw, assets=stage_assets or None)
             alone = output / f"only-{st['name']}.ent"
             prerequisite_ids = [patch for name in st.get("requires", []) for patch in names[name]["patches"]]
             independent, _ = stage_mods(mods, prerequisite_ids + st["patches"])
             alone_raw, _ = _apply_bytes(base_raw, independent)
-            alone_assets = {**(assets if "phone" in [st["name"], *st.get("requires", [])] else {}),
-                            **{k: v for name in st.get("requires", []) for k, v in picture_assets(patch_dir, names[name]).items()},
-                            **picture_assets(patch_dir, st)}
+            alone_assets = merge_assets(assets if "phone" in [st["name"], *st.get("requires", [])] else {},
+                                        *[picture_assets(patch_dir, names[name]) for name in st.get("requires", [])],
+                                        picture_assets(patch_dir, st))
             P.write_archive(src, alone, alone_raw, assets=alone_assets or None)
             manifest["stages"].append({
                 "stage": st["name"], "patches": st["patches"], "requires": st.get("requires", []),
