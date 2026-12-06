@@ -70,7 +70,7 @@ K1/K3 reproduce a pre-existing shell bug (#42): `func_fcgm` prints one character
 with the global index `셸 출력 i`, so a second concurrent call (the keyboard handler) resets it
 and the first call's `char_at` reads past its string; Entry then stops the project. The same
 failure was reproduced on User Test 1, and `func_fcgm` is byte-identical to the baseline. The fix
-is a separate candidate (branch `claude/shell-print-lock`); UT1/UT2 stay frozen.
+is a separate candidate (branch `claude/shell-print-lock`, [SHELL_LOCK.md](SHELL_LOCK.md)); UT1/UT2 stay frozen.
 
 ## Fixes in this candidate (additive; 220/320 unchanged)
 

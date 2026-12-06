@@ -82,13 +82,19 @@ FOLLOWUP_SCALARS = {
     "문자 누락 수": 0,
 }
 
+# Shell print lock scope (420, #42): one more shell scalar.
+SHELL_LOCK_SCALARS = {
+    "셸 출력 잠금": 0,
+}
 
-def check_session_state(project, catalog, *, phase3=False, followup=False):
+
+def check_session_state(project, catalog, *, phase3=False, followup=False, shell_lock=False):
     """Reject dirty exports, shared storage and unreviewed app state.
 
-    The follow-up scope implies the Phase 3 scope.
+    Each later scope implies the earlier ones (shell_lock -> followup -> phase3).
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
+    followup = followup or shell_lock
     phase3 = phase3 or followup
     lists = initial_lists(catalog)
     scalars = dict(INITIAL_SCALARS)
@@ -102,6 +108,8 @@ def check_session_state(project, catalog, *, phase3=False, followup=False):
         })
     if followup:
         scalars.update(FOLLOWUP_SCALARS)
+    if shell_lock:
+        scalars.update(SHELL_LOCK_SCALARS)
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
@@ -157,7 +165,9 @@ def check_fresh_vfs(before, after):
             "fresh VFS columns are changed or misaligned")
 
 
-def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False):
+def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False,
+           shell_lock=False):
+    followup = followup or shell_lock
     phase3 = phase3 or followup
     pipeline = json.loads((ROOT / "patches/pipeline.json").read_text(encoding="utf-8"))
     require(ent_privacy.sha256_file(baseline) == pipeline["baseline"]["sha256"],
@@ -189,14 +199,17 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
     require(changed_objects <= {
         "startButton", "{사용자}님, 반가워요!", "bg", "screen", "bg1", "ovlay",
         "keyb", "backButton1", "backButton2",
-    } | ({"(1)엔트리봇"} if phase3 else set()), "unexpected modification of existing scripts")
+    } | ({"(1)엔트리봇"} if phase3 else set()) | ({"shell"} if shell_lock else set()), "unexpected modification of existing scripts")
     existing_functions = {f["id"]: f for f in before["functions"]}
     updated_functions = {f["id"]: f for f in after["functions"]}
     require(len(existing_functions) == len(before["functions"]) and
             len(updated_functions) == len(after["functions"]), "duplicate function ID")
     require(set(existing_functions) == set(updated_functions), "function set changed")
+    allowed_functions = {"5o8w", "jdsg", "ytu9"} if phase3 else {"5o8w"}
+    if shell_lock:
+        allowed_functions = allowed_functions | {"fcgm"}
     require(all(func == updated_functions[key] for key, func in existing_functions.items()
-                if key not in ({"5o8w", "jdsg", "ytu9"} if phase3 else {"5o8w"})), "non-shell function changed")
+                if key not in allowed_functions), "non-shell function changed")
 
     prior = ent_privacy.member_digest(baseline)
     built = ent_privacy.member_digest(candidate)
@@ -210,7 +223,7 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
     require(built["content"][ringtone["file"]] == ringtone["sha256"],
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
-    check_session_state(after, catalog, phase3=phase3, followup=followup)
+    check_session_state(after, catalog, phase3=phase3, followup=followup, shell_lock=shell_lock)
     if phase3:
         check_fresh_vfs(before, after)
         # Boot scratch list is retained for compatibility, but no session growth
@@ -230,10 +243,12 @@ if __name__ == "__main__":
     parser.add_argument("--phase3", action="store_true", help="Accept the reviewed Phase 3 scope")
     parser.add_argument("--followup", action="store_true",
                         help="Accept the post-User-Test-2 follow-up scope (implies --phase3)")
+    parser.add_argument("--shell-lock", action="store_true",
+                        help="Accept the shell print lock scope, #42 (implies --followup)")
     args = parser.parse_args()
     try:
         verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3,
-               followup=args.followup)
+               followup=args.followup, shell_lock=args.shell_lock)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):
