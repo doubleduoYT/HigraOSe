@@ -167,6 +167,35 @@ class CleanStateTests(unittest.TestCase):
         with self.assertRaises(verifier.VerificationError):
             verifier.check_session_state(project, CATALOG, followup=True)
 
+    def test_shell_lock_scope(self):
+        project = fixture()
+        for name, value in (("문자 도착 대기", 0), ("셸 경로 원문", ""),
+                            ("셸 경로 위치", 0), ("셸 경로 조각", ""),
+                            ("셸 경로 무효", 0), *verifier.FOLLOWUP_SCALARS.items(),
+                            *verifier.SHELL_LOCK_SCALARS.items()):
+            project["variables"].append({
+                "name": name, "value": value, "variableType": "variable",
+                "isCloud": False, "isRealTime": False,
+            })
+        verifier.check_session_state(project, CATALOG, shell_lock=True)
+        # A lock exported while held must not be shipped.
+        record(project, "셸 출력 잠금")["value"] = 1
+        with self.assertRaises(verifier.VerificationError):
+            verifier.check_session_state(project, CATALOG, shell_lock=True)
+        # Without the lock record the scope is incomplete.
+        project["variables"].remove(record(project, "셸 출력 잠금"))
+        with self.assertRaisesRegex(verifier.VerificationError, "missing"):
+            verifier.check_session_state(project, CATALOG, shell_lock=True)
+
+    def test_shell_lock_requires_hash(self):
+        pipeline = {"baseline": {"sha256": "a" * 64}}
+        with patch.object(Path, "read_text", return_value=json.dumps(pipeline)), \
+             patch.object(verifier.ent_privacy, "sha256_file", return_value="a" * 64), \
+             patch.object(verifier.ent_privacy, "read_project_bytes") as read:
+            with self.assertRaisesRegex(verifier.VerificationError, "requires an exact"):
+                verifier.verify(Path("baseline.ent"), Path("candidate.ent"), shell_lock=True)
+            read.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

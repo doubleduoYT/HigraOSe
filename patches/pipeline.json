@@ -83,11 +83,13 @@
       "name": "system",
       "issues": [
         11,
-        14
+        14,
+        42
       ],
       "patches": [
         "vfs-paths",
-        "boot-scratch"
+        "boot-scratch",
+        "shell-print-lock"
       ]
     }
   ],

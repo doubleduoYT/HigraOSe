@@ -274,6 +274,36 @@ class RealArchiveTest(unittest.TestCase):
             dropped = thread[1]["statements"][1]
             self.assertEqual([(b["type"], names[b["params"][0]]) for b in dropped], [("change_variable", "문자 누락 수")])
 
+    def test_shell_print_lock_patch(self):
+        """420 (#42): func_fcgm waits for and takes the print lock, releases it last; scene start clears it (static)."""
+        sink = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, out = Path(tmp) / "clean.ent", Path(tmp) / "pipe"
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                ent_sanitize.sanitize(self.baseline, POLICY, clean)
+                ringtone = Path(tmp) / "ringtone.mp3"
+                with tarfile.open(self.dir / "HG-OS-2-Beta-v2.0.6.ent") as legacy:
+                    ringtone.write_bytes(legacy.extractfile("temp/b9/74/sound/b974b67cmlwc92ct0006a2c943544mdp.mp3").read())
+                self.assertEqual(ent_patch.main(["pipeline", str(clean), str(out), "--ringtone", str(ringtone)]), 0)
+            project = ent_inspect.load_project(out / "06-system.ent")
+            self.assertEqual([f for f in ent_inspect.analyze(project)["findings"] if f["severity"] == "error"], [])
+            names = {v["id"]: v["name"] for v in project["variables"]}
+            lock = [v for v in project["variables"] if v["name"] == "셸 출력 잠금"]
+            self.assertEqual([(v["variableType"], v["value"]) for v in lock], [("variable", 0)])
+            fcgm = next(f for f in project["functions"] if f["id"] == "fcgm")
+            body = json.loads(fcgm["content"])[0][0]["statements"][0]
+            self.assertEqual([b["type"] for b in body[:3]], ["wait_until_true", "set_variable", "set_variable"])
+            wait = body[0]["params"][0]
+            self.assertEqual((names[wait["params"][0]["params"][0]], wait["params"][1], str(wait["params"][2]["params"][0])),
+                             ("셸 출력 잠금", "EQUAL", "0"))
+            self.assertEqual((names[body[1]["params"][0]], str(body[1]["params"][1]["params"][0])), ("셸 출력 잠금", "1"))
+            self.assertEqual([b["type"] for b in body[-2:]], ["message_cast", "set_variable"])
+            self.assertEqual((names[body[-1]["params"][0]], str(body[-1]["params"][1]["params"][0])), ("셸 출력 잠금", "0"))
+            shell_scene = next(s["id"] for s in project["scenes"] if s["name"] == "shell")
+            shell = next(o for o in project["objects"] if o["scene"] == shell_scene and o["name"] == "shell")
+            start = next(t for t in json.loads(shell["script"]) if t[0]["type"] == "when_scene_start")
+            self.assertEqual((names[start[1]["params"][0]], str(start[1]["params"][1]["params"][0])), ("셸 출력 잠금", "0"))
+
 
 if __name__ == "__main__":
     unittest.main()
