@@ -44,6 +44,21 @@ The 240-second default is per turn. Anything incomplete at the configured
 limit fails the check. Run the profiling session on its own. A concurrent
 Chromium run exhausted this Cloud session's memory during validation.
 
+## Scheduler comparison experiment
+
+Set `HGAI_COMPARE_SCHEDULERS=1` when running the same command. This runs
+a symbol and a Korean synthetic miss twice each, alternating which schedule
+runs first. It also checks native Back after accelerated generation has
+advanced, then checks a normal lookup after re-entry. To run one pair, also set `HGAI_ONLY='scheduler comparison Korean'`
+or `HGAI_ONLY='scheduler comparison symbol'`.
+
+The experiment enables EntryJS turbo only inside each accelerated HGAI2
+compute callback and restores the original flag in `finally`. Both turns
+must reach local generation and finish with nonempty, identical answers.
+The comparison happens in the browser. The report includes the schedule
+and phase timings. The experiment does not change the project archive,
+player installation or normal suite.
+
 ## Official Entry Offline comparison
 
 1. On a supported Windows or macOS machine, open a private copy of the same

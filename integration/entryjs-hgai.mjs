@@ -72,11 +72,11 @@ try {
     null, { timeout });
   const snapshot = () => page.evaluate((ids) => ids.map((id) =>
     Entry.variableContainer.getList(id)?.getArray().length ?? null), lists);
-  async function ask(value) {
+  async function ask(value, turbo = false) {
     await ready();
-    await page.evaluate(({ value, dialog, position, promptIndex }) => {
+    await page.evaluate(({ value, turbo, dialog, position, promptIndex }) => {
       cancelAnimationFrame(window.hgaiTurn?.frame);
-      const state = { started: performance.now(), hidden: false, ticks: 0, scriptTicks: 0, scriptMs: 0 };
+      const state = { started: performance.now(), hidden: false, ticks: 0, scriptTicks: 0, scriptMs: 0, turbo };
       window.hgaiTurn = state;
       const elapsed = () => Math.round(performance.now() - state.started);
       const field = Entry.stage.inputField;
@@ -115,7 +115,7 @@ try {
       field.value(value);
       Entry.dispatchEvent("canvasInputComplete");
       sample();
-    }, { value, dialog, position: generationVars[0], promptIndex: generationVars[1] });
+    }, { value, turbo, dialog, position: generationVars[0], promptIndex: generationVars[1] });
   }
 
   async function result(expected, prefix = "[HGAI] ") {
@@ -136,7 +136,7 @@ try {
       const rows = Entry.variableContainer.getList(dialog).getArray();
       const answer = String(rows.at(-1)?.data ?? "");
       const { generationStartMs, firstPieceMs, finalPieceMs, inputReadyMs, ticks,
-        scriptTicks, scriptMs, searchTicks, searchScriptMs } = window.hgaiTurn;
+        scriptTicks, scriptMs, searchTicks, searchScriptMs, turbo } = window.hgaiTurn;
       return {
         match: expected === undefined || answer === prefix + expected,
         hasPrefix: answer.startsWith(prefix),
@@ -146,7 +146,7 @@ try {
         found: Number(Entry.variableContainer.getVariable(found).getValue()),
         searchNumber: Number(Entry.variableContainer.getVariable(searchNumber).getValue()),
         generationStartMs, firstPieceMs, finalPieceMs, inputReadyMs, sampleFrames: ticks,
-        scriptTicks, scriptMs: Math.round(scriptMs), searchTicks, searchScriptMs,
+        turbo, scriptTicks, scriptMs: Math.round(scriptMs), searchTicks, searchScriptMs,
       };
     }, { dialog, mode, found, searchNumber, expected, prefix });
     console.log(JSON.stringify({ ...observation, heapBytes: await heapBytes() }));
@@ -187,8 +187,8 @@ try {
     const values = [question, answer, question, midpointSearchNumber];
     return withEdits(ids.map((id, i) => ({ id, offset: midpoint, values: [values[i]] })), run);
   }
-  async function submit(value, expected, prefix) {
-    await ask(value);
+  async function submit(value, expected, prefix, turbo = false) {
+    await ask(value, turbo);
     return result(expected, prefix);
   }
   await page.goto(server.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -221,9 +221,12 @@ try {
         return compute.call(this, candidate);
       }
       const start = performance.now();
+      const previousTurbo = Entry.isTurbo;
+      if (state.turbo) Entry.isTurbo = true;
       try {
         return compute.call(this, candidate);
       } finally {
+        if (state.turbo) Entry.isTurbo = previousTurbo;
         state.scriptTicks++;
         state.scriptMs += performance.now() - start;
       }
@@ -231,9 +234,10 @@ try {
   }, chat.id);
   const lengths = await snapshot();
   const cases = [];
+  const compareSchedulers = process.env.HGAI_COMPARE_SCHEDULERS === "1";
   const only = process.env.HGAI_ONLY;
-  async function check(name, run) {
-    if (only && !name.includes(only)) return;
+  async function check(name, run, comparison = false) {
+    if (comparison !== compareSchedulers || (only && !name.includes(only))) return;
     console.log("RUN " + name);
     try {
       await run();
@@ -243,7 +247,12 @@ try {
       cases.push(false);
       // The private browser page may supply values in exception diagnostics.
       console.log("FAIL " + name + (error.name === "TimeoutError" ? " (timeout)" : ""));
-      await page.evaluate(() => cancelAnimationFrame(window.hgaiTurn?.frame));
+      await page.evaluate(() => {
+        if (window.hgaiTurn) {
+          cancelAnimationFrame(window.hgaiTurn.frame);
+          window.hgaiTurn.turbo = false;
+        }
+      });
       await scene("home");
       await scene("HGAI4");
       await ready();
@@ -302,34 +311,43 @@ try {
     assert.equal(await rowCount(), before);
     await ready();
   });
-  await check("unknown question generated locally", async () => {
-    // A one-character miss still exercises the complete local model without
-    // requiring the long-prompt timing of the interruption case.
-    const unknown = "§";
+  async function compareGeneratedAnswers(question, firstTurbo, secondTurbo) {
     const complete = (turn) => turn.hasPrefix && turn.mode === 0 && turn.bodyLength > 0 &&
       turn.generationStartMs <= turn.firstPieceMs && turn.firstPieceMs <= turn.finalPieceMs &&
       turn.finalPieceMs <= turn.inputReadyMs && turn.searchTicks > 0 &&
       turn.scriptTicks >= turn.searchTicks;
-    const actual = await submit(unknown, undefined, "[HGAI/G] ");
-    assert.ok(complete(actual));
-    await page.evaluate((id) => { window.firstGeneratedAnswer = Entry.variableContainer.getList(id)
-      .getArray().at(-1).data; }, dialog);
-    const repeated = await submit(unknown, undefined, "[HGAI/G] ");
-    assert.ok(complete(repeated));
-    assert.ok(await page.evaluate((id) => window.firstGeneratedAnswer ===
-      Entry.variableContainer.getList(id).getArray().at(-1).data, dialog));
-  });
-  await check("leave while generating and re-enter", async () => {
-    await ask("zqxvjjqzx");
+    const beforeTurbo = await page.evaluate(() => Boolean(Entry.isTurbo));
+    assert.equal(beforeTurbo, false, "Expected stock scheduling at the start of the case");
+    const first = await submit(question, undefined, "[HGAI/G] ", firstTurbo);
+    assert.ok(complete(first));
+    await page.evaluate((id) => {
+      window.hgaiComparisonAnswer = Entry.variableContainer.getList(id).getArray().at(-1).data;
+    }, dialog);
+    try {
+      const second = await submit(question, undefined, "[HGAI/G] ", secondTurbo);
+      assert.ok(complete(second));
+      assert.ok(await page.evaluate((id) => !Entry.isTurbo && window.hgaiComparisonAnswer ===
+        Entry.variableContainer.getList(id).getArray().at(-1).data, dialog));
+    } finally {
+      await page.evaluate(() => { delete window.hgaiComparisonAnswer; });
+    }
+  }
+  await check("unknown question generated locally", () => compareGeneratedAnswers("§", false, false));
+  await check("scheduler comparison symbol", () => compareGeneratedAnswers("§", true, false), true);
+  await check("scheduler comparison Korean", () => compareGeneratedAnswers("뛟", false, true), true);
+  async function checkBackDuringGeneration(turbo = false) {
+    await ask("zqxvjjqzx", turbo);
     await page.waitForFunction((ids) => {
       const start = window.hgaiTurn.initialProgress;
       return start && ids.some((id, index) =>
         Number(Entry.variableContainer.getVariable(id).getValue()) > Number(start[index]));
     }, generationVars.slice(0, 2), { timeout });
-    await page.evaluate(() => cancelAnimationFrame(window.hgaiTurn.frame));
     const back = project.objects.find((item) => item.name === "backButton6" && item.scene === chatScene);
-    await page.evaluate((id) => Entry.engine.fireEventOnEntity(
-      "when_object_click_canceled", Entry.container.getObject(id).entity), back.id);
+    await page.evaluate((id) => {
+      cancelAnimationFrame(window.hgaiTurn.frame);
+      window.hgaiTurn.turbo = false;
+      Entry.engine.fireEventOnEntity("when_object_click_canceled", Entry.container.getObject(id).entity);
+    }, back.id);
     await page.waitForFunction((id) => Entry.scene.selectedScene.id === id,
       project.scenes.find((item) => item.name === "more").id, { timeout });
     const stable = (capture) => page.evaluate(({ dialog, ids, capture }) => {
@@ -343,12 +361,15 @@ try {
     await stable(true);
     await page.waitForTimeout(2500);
     assert.ok(await stable(false));
+    assert.equal(await page.evaluate(() => Boolean(Entry.isTurbo)), false);
     await scene("HGAI4");
     await fixture(question, answer, async () => {
       const actual = await submit(question, answer);
       assert.ok(actual.match && actual.mode === 1);
     });
-  });
+  }
+  await check("leave while generating and re-enter", () => checkBackDuringGeneration());
+  await check("scheduler comparison Back", () => checkBackDuringGeneration(true), true);
   await check("conversation cap across repeated questions", () => fixture(question, answer, async () => {
     for (let index = 0; index < 10; index++) {
       const actual = await submit(question, answer);
