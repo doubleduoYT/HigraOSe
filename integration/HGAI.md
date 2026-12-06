@@ -114,12 +114,14 @@ The stock player coerces numeric-looking operands in comparison and addition
 blocks. This can take a sorted text key to the wrong partition, and adding
 two digit fragments can corrupt the answer as it is displayed.
 
-Build an independent candidate from the same private input above. The normal
-pipeline and frozen candidates are unaffected:
+Build an independent candidate from a private sanitized input. The recorded
+experiment used the frozen UT3 3 `08-ui.ent`
+(`1841de4cdf712d9eb3d6a685e6c9950119e5168dd7ee807073700dc9c71dfd1f`).
+The patch is selected explicitly outside the normal pipeline:
 
 ```sh
 python tools/ent_patch.py --patch-dir patches/experimental/hgai apply \
-  /private/06-system.ent /private/hgai-strings.ent
+  /private/08-ui.ent /private/hgai-strings.ent
 python tools/ent_package.py unpack /private/hgai-strings.ent /private/unpacked-strings
 HGAI_ONLY='numeric text' node integration/entryjs-hgai.mjs /path/to/pinned-tess \
   /path/to/playwright/index.mjs /path/to/chromium /private/unpacked-strings
