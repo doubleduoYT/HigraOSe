@@ -283,6 +283,45 @@ try {
     assert.ok(actual.match && actual.hasPrefix && actual.mode === 3);
     assert.equal(actual.searchNumber, midpointSearchNumber);
   }));
+  async function expectRoute(input, expected, expectedMode, prefix, index = 0) {
+    const actual = await submit(input, expected, prefix);
+    assert.ok(actual.match && actual.found === 1);
+    assert.equal(actual.mode, expectedMode);
+    assert.equal(actual.searchNumber, index);
+  }
+
+  await check("route arithmetic and exact precedence", async () => {
+    const input = "317+29";
+    await withEdits(originalKeys(1).map((id, i) => ({
+      id, offset: midpoint, values: [i ? answer : input],
+    })), () => expectRoute(input, answer, 1, "[HGAI] ", midpoint + 1));
+    await expectRoute(input, "계산하면 346다냥", 2);
+    await expectRoute("31 빼기 47", "계산하면 -16다냥", 2);
+    await expectRoute("113 곱하기 19", "계산하면 2147다냥", 2);
+    await expectRoute("917 나누기 4", "계산하면 229.25다냥", 2);
+    await expectRoute("917/0", "0으로는 나눌 수 없다냥", 2);
+  });
+
+  function routeFixture(columns, key, run, offset = midpoint) {
+    return withEdits([
+      { id: originalKeys(2)[1], offset: midpoint, values: [answer] },
+      { id: variable(columns[0]), offset, values: [key] },
+      { id: variable(columns[1]), offset, values: [midpointSearchNumber] },
+    ], run);
+  }
+
+  await check("route canonical meaning", () =>
+    routeFixture(["의미 키 1", "의미 인덱스 1"], "qvcanonicalprobe", () =>
+      expectRoute("qvcanonicalprobe 설명해줘", answer, 4, "[HGAI] ", midpointSearchNumber)));
+
+  await check("route typo deletion", () =>
+    routeFixture(["오타 키 1", "오타 인덱스 1"], "qvzk", () =>
+      expectRoute("xqvzk", answer, 5, "[HGAI/~] ", midpointSearchNumber)));
+
+  await check("route RAG keyword", () =>
+    routeFixture(["RAG 핵심 용어", "RAG 답변 인덱스"], "qvragprobe", () =>
+      expectRoute("qvragprobe 확인", answer, 6, "[HGAI/R] ", midpointSearchNumber), 0));
+
   await check("sorted synthetic exact lookup across partition boundaries", async () => {
     const partitions = [4800, 4800, 1096].map((count, chunk) => {
       const stem = ["1probe", "aprobe", "힣probe"][chunk];

@@ -44,6 +44,18 @@ The 240-second default is per turn. Anything incomplete at the configured
 limit fails the check. Run the profiling session on its own. A concurrent
 Chromium run exhausted this Cloud session's memory during validation.
 
+## Retrieval and arithmetic branches
+
+Set `HGAI_ONLY='route '` to run the four branch checks without the longer
+generation benchmark. These checks assert the entire response, the branch
+mode and the source answer index where applicable. The exact-match priority
+probe temporarily inserts the same expression that the next turn calculates
+after the fixture is restored. The remaining arithmetic turns cover negative
+and fractional results, Korean operator words and division by zero.
+Canonical lookup, deletion-based typo lookup and RAG keyword lookup each use
+a temporary synthetic key and answer. The original rows are restored after
+each probe.
+
 ## Scheduler comparison experiment
 
 Set `HGAI_COMPARE_SCHEDULERS=1` when running the same command. This runs
