@@ -208,6 +208,29 @@ class CleanStateTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.VerificationError, "missing"):
             verifier.check_session_state(project, CATALOG, shell_lock=True)
 
+    def test_comm_ui_scope(self):
+        project = self.phase3_project()
+        for name, value in (*verifier.FOLLOWUP_SCALARS.items(), *verifier.SHELL_LOCK_SCALARS.items(),
+                            *verifier.COMM_UI_SCALARS.items()):
+            project["variables"].append({
+                "name": name, "value": value, "variableType": "variable",
+                "isCloud": False, "isRealTime": False,
+            })
+        verifier.check_session_state(project, CATALOG, comm_ui=True)
+        # Without the UI scope the new phone screen state is unreviewed.
+        with self.assertRaisesRegex(verifier.VerificationError, "unreviewed"):
+            verifier.check_session_state(project, CATALOG, shell_lock=True)
+        # A screen left on a call state must not be shipped.
+        record(project, "전화 화면")["value"] = "connected"
+        with self.assertRaises(verifier.VerificationError):
+            verifier.check_session_state(project, CATALOG, comm_ui=True)
+
+    def test_comm_ui_members_match_manifest(self):
+        members = verifier.comm_ui_members()
+        manifest = json.loads((verifier.ROOT / verifier.COMM_UI_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(len(members), 2 * len(manifest["pictures"]))
+        self.assertTrue(all(name.startswith("temp/") and name.endswith(".png") for name in members))
+
     def test_shell_lock_requires_hash(self):
         pipeline = {"baseline": {"sha256": "a" * 64}}
         with patch.object(Path, "read_text", return_value=json.dumps(pipeline)), \

@@ -42,3 +42,11 @@ The new app patches use the #31/#32 state schemas and one #28 catalog. Contact f
 Strict block/reference checks and package resource validation passed on all 10 archives. The full candidate produced the same bytes when built through the pipeline or by applying the complete ordered patch set once. EntryJS passed simulated incoming/answer/end, outgoing acceptance, compose/send, page navigation, deletion, leaving a conversation, simulated reception, and marking it read. External fonts were blocked in the isolated browser check. This is a private test candidate, pending official editor validation and approval.
 
 For the first user test see [USERTEST.md](../integration/USERTEST.md). Extract the ringtone privately from the original HG OS 2 archive at the path pinned in pipeline.json. Do not add the original archive or standalone media to Git. Run `python3 tools/verify_usertest.py /private/data-only.ent /private/new-candidate-dir/05-messages.ent` to check fresh state and compare existing scenes, assets and unrelated scripts.
+
+## UI stage (`07-ui.ent`, #22 #23 redesign)
+
+The `ui` stage runs after `system` and leaves stages 1–6 byte-identical (the #43 candidate keeps
+its SHA-256). It adds the pictures listed in `assets/comm-ui/manifest.json`: each file's SHA-256
+and size are checked before it is written to `temp/aa/bb/image/` and `temp/aa/bb/thumb/`.
+All pictures are original (drawn with PIL by `assets/comm-ui/build.py`); no HG OS 2 artwork.
+Verify with `python3 tools/verify_usertest.py BASELINE 07-ui.ent --comm-ui --expected-sha256 HASH`.
