@@ -147,6 +147,19 @@ def apply(ctx):
         screen.bind(name, ["선택"])
     screen.bind("문자 수신 버튼", ["목록", "대화"], extra=b.state("디버그 모드", 1), poll=True)
 
+    # Preview lines open the conversation too (#45 review): each row's click body moves to a
+    # `문자 상대 N 열기` handler on the row, and the row and its preview line cast it. A white
+    # background (the page colour) gives the preview a hit area across glyph gaps.
+    for index in (1, 2):
+        row = _thread(ctx, f"문자 상대 {index}", "when_object_click")
+        ctx.expect(len(row) == 2 and row[1]["type"] == "_if", "messages-logic row thread changed")
+        body = row.pop(1)
+        opened = ctx.add_message(f"문자 상대 {index} 열기")
+        row.append(b.block("message_cast", opened, None))
+        ctx.add_thread(ctx.object(SCENE, f"문자 상대 {index}"), [b.block("when_message_cast", None, opened), body])
+        style(ctx, SCENE, f"문자 미리보기 {index}", bg="#ffffff")
+        b.click(SCENE, f"문자 미리보기 {index}", b.block("message_cast", opened, None))
+
     # Entry points.
     b.click(SCENE, "문자 입력창", b.block("message_cast", compose, None))
     b.click(SCENE, "문자 선택 취소", b.set(SELECT, 0),
