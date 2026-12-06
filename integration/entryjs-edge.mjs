@@ -995,6 +995,84 @@ try {
     } catch (error) { record(label, false, `exception ${String(error).slice(0, 160)}`, queued ? "normative" : "info"); }
   }
 
+  if (only.includes("K")) {
+    // K5/K6 (#43 lock): count double acquires (lock set to 1 while already 1) and peak waiters.
+    const lockId = project.variables.find((v) => v.name === "셸 출력 잠금")?.id;
+    if (lockId) {
+      await page.evaluate((id) => {
+        const lock = Entry.variableContainer.getVariable(id);
+        if (!lock.__probe) {
+          const set = lock.setValue.bind(lock);
+          window.__lockProbe = { acquires: 0, double: 0 };
+          lock.setValue = (value) => {
+            if (String(value) === "1") {
+              window.__lockProbe.acquires += 1;
+              if (String(lock.getValue()) === "1") window.__lockProbe.double += 1;
+            }
+            return set(value);
+          };
+          lock.__probe = true;
+        }
+      }, lockId);
+      const probe = () => page.evaluate(() => ({ ...window.__lockProbe }));
+      const reset = () => page.evaluate(() => { window.__lockProbe.acquires = 0; window.__lockProbe.double = 0; });
+
+      const label5 = "K5 Three or more printers at once share the lock without a double acquire";
+      if (!(await engineStopped(label5))) try {
+        await scene("home");
+        await settle(500);
+        await scene("shell");
+        await waitValue("셸 활성화", 0, 2000).catch(() => {});
+        await waitValue("셸 활성화", 1);
+        await reset();
+        const errors0 = runtimeErrors.length;
+        // Banner printing (caller 1) + no-delay keys (echo callers) + Enter (newline, command, prompt).
+        await page.keyboard.type("mkdir kfive", { delay: 0 });
+        await page.keyboard.press("Enter");
+        let ready = true;
+        await shellReady(20000).catch(() => { ready = false; });
+        const stats = await probe();
+        const lock = await read("셸 출력 잠금");
+        const errors = runtimeErrors.length - errors0;
+        const engine = await page.evaluate(() => Entry.engine.state);
+        record(label5, errors === 0 && engine === "run" && ready && stats.double === 0 && String(lock) === "0",
+          `engine=${engine} runtimeErrors=${errors} promptBack=${ready} acquires=${stats.acquires} doubleAcquires=${stats.double} lockAfter=${lock} created=${(await rows("셸 FS 경로")).some((p) => p.endsWith("/kfive"))}`, "invariant");
+      } catch (error) { record(label5, false, `exception ${String(error).slice(0, 160)}`, "invariant"); }
+
+      const label6 = "K6 Leaving the shell while printing, five times, leaves no stuck lock";
+      if (!(await engineStopped(label6))) try {
+        const errors0 = runtimeErrors.length;
+        const left = [];
+        await reset();
+        for (let i = 0; i < 5; i += 1) {
+          await scene("shell");
+          await waitValue("셸 활성화", 0, 2000).catch(() => {});
+          await waitValue("셸 활성화", 1);
+          await page.keyboard.type("help", { delay: 0 });
+          await page.keyboard.press("Enter");
+          await page.waitForTimeout(150 + 90 * i);          // leave at a different point each time
+          left.push(String(await read("셸 출력 잠금")));
+          await scene("home");
+          await settle(200);
+        }
+        await scene("shell");
+        await waitValue("셸 활성화", 0, 2000).catch(() => {});
+        await waitValue("셸 활성화", 1);
+        let ready = true;
+        await shellReady(15000).catch(() => { ready = false; });
+        await page.keyboard.type("mkdir ksix", { delay: 15 });
+        await page.keyboard.press("Enter");
+        await shellReady(15000).catch(() => { ready = false; });
+        const stats = await probe();
+        const errors = runtimeErrors.length - errors0;
+        const engine = await page.evaluate(() => Entry.engine.state);
+        const created = (await rows("셸 FS 경로")).some((p) => p.endsWith("/ksix"));
+        record(label6, errors === 0 && engine === "run" && ready && stats.double === 0 && created,
+          `engine=${engine} runtimeErrors=${errors} promptBack=${ready} lockWhenLeaving=${left.join("")} doubleAcquires=${stats.double} commandAfter=${created}`, "invariant");
+      } catch (error) { record(label6, false, `exception ${String(error).slice(0, 160)}`, "invariant"); }
+    }
+  }
+
 
   record("R1 No Entry runtime errors", runtimeErrors.length === 0,
     `${runtimeErrors.length} event(s)${runtimeErrors.length ? ": " + runtimeErrors.slice(0, 3).join(" | ") : ""}`, "invariant");

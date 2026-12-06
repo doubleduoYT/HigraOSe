@@ -58,3 +58,40 @@ function `fcgm` to change and requires `셸 출력 잠금` = 0. `--followup` alo
   traced inside Entry.
 - Playwright key events are real DOM events in a pinned local player, not a physical keyboard,
   IME or official Entry Offline.
+
+## Concurrency and scene-transition verification (review follow-up)
+
+### Static call graph ✅ (candidate project, all objects and functions)
+
+- Functions that reach `func_fcgm`, transitively: `4r2h` (prompt), `5o8w` (command), `fcgm`.
+- Entry points that reach them: exactly four threads, all in the shell scene: the shell scene
+  start, the `keyboard` handler, and the two mobile input handlers (`screen` and `bg1` click).
+  No other scene and no other function calls them, so "only the shell scene prints" holds for
+  transitive callers too.
+- Re-entry: `fcgm` casts `shellRefr` before releasing the lock; its receiver does not reach
+  `fcgm`. `5o8w` casts only music signals (MusicService does not reach `fcgm`).
+- `5o8w` changes scene in 15 places (boot, powerOff, home, lock, welcome, music, call, mesg),
+  never to `shell`. The only `start_scene(shell)` inside the shell scene is `opclAnim3`'s
+  run-button thread; `Entry.engine.fireEvent` raises events on the current scene only and the
+  project starts in `boot`, so it can run only when the editor starts the project on the shell
+  scene, before any printer exists.
+- Hence the scene-start reset never clears a live lock: every holder is a shell-scene thread,
+  and entering the shell scene means the previous visit's threads were stopped by the scene
+  change.
+
+### Runtime ✅ (local EntryJS 4.0.22, harness probe on the lock's setValue)
+
+| Case | #43 candidate | key queue candidate |
+|---|---|---|
+| K5 banner + no-delay keys + Enter (≥3 printers at once) | 4/4: 0 double acquires (16 acquires), engine run, lock 0 after; command lost (#42) | 4/4: 0 double acquires (14 acquires), command delivered |
+| K6 leave while printing ×5, re-enter, run a command | 4/4: lock was 1 at every exit, 0 after re-entry, command delivered | 4/4: same |
+
+Acquire is atomic in Entry because `wait_until_true` returns synchronously when the condition
+holds and the executor runs `set 셸 출력 잠금 1` in the same step (verified: no double acquire).
+
+### Still open 🧪
+
+- Mobile input handlers as a third concurrent caller: they are gated by a device condition and
+  were not driven in this desktop harness.
+- Busy feedback (typing while output prints shows nothing until the output ends) is a UX
+  proposal, not done. With the key queue (430) such keys are kept and processed in order.
