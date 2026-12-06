@@ -81,13 +81,29 @@ player installation or normal suite.
 
 ## Official Entry Offline comparison
 
-1. On a supported Windows or macOS machine, open a private copy of the same
-   checksum in [Entry Offline](https://playentry.org/download/offline) while
-   disconnected. Record the app version, OS and device.
-2. Try short `§` and long `zqxvjjqzx` synthetic inputs from a fresh HGAI
-   session. Repeat each three times. From input submission, record elapsed
-   time when the generation indicator appears, the first text appears, the
-   cursor disappears and the input reopens.
-3. Repeat a long input and use Back after the first text. Confirm that the
-   screen exits promptly and that re-entry accepts a new question. Record
-   timings and pass/fail without recording the transcript or the archive.
+1. On a supported Windows or macOS machine, verify the private archive against
+   the full SHA-256 above before opening it in [Entry Offline](https://playentry.org/download/offline).
+   Use `Get-FileHash -Algorithm SHA256 -LiteralPath '06-system.ent'` in
+   PowerShell or `shasum -a 256 '06-system.ent'` in macOS Terminal.
+   Substitute the local filename. Disconnect from the network before opening it
+   and record the app version, OS, device and candidate SHA-256.
+2. Check that the synthetic arithmetic input `317+29` returns 346. In a
+   fresh HGAI session, try the same three short inputs as the EntryJS matrix
+   (`§`, `뛟`, and `졸`) and the long input `zqxvjjqzx`. Repeat each
+   three times and keep each timing rather than averaging them immediately.
+   From submission, time the generation indicator, first visible text,
+   observed cursor-free row, and next input. Record whether the response
+   reached the `[HGAI/G]` branch. Report a timeout explicitly if the prompt
+   does not reopen within 240 seconds.
+3. On a separate long turn, click Back after the first text. Record the click
+   to scene-exit time. Wait at least 2.5 seconds, re-enter HGAI, and check that
+   the arithmetic control still answers. Record pass/fail and elapsed time.
+4. Compare short-input runs to the **default** local EntryJS results. The
+   accelerated figures describe the local diagnostic. If testing re-save
+   and reopen, save under a different local name and keep the pinned input.
+   Share only metadata, timings and pass/fail. Keep transcripts, screenshots
+   and both archives private.
+
+| Input label | Trial | Generation indicator | First text | Cursor-free row | Next input | Generated | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Short symbol, short OOV Korean, short in-vocabulary Korean, or long | 1–3 | ms | ms | ms | ms | yes / no | pass / fail / timeout |
