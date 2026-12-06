@@ -93,3 +93,21 @@ forcibly unlocked, so a partial write is never committed.
   (Entry delivers signals only to the current scene), functional HGAI output, IME.
 
 Post-User-Test-2 follow-up cases (P9a–d, M7) run only when the candidate contains 240/340; see [FOLLOWUP.md](FOLLOWUP.md).
+
+## M7 intermittent failure — root cause (harness) ✅
+
+- Symptom: in 2 of 5 full runs M7 counted 7 dropped arrivals instead of 5 (`문자 누락 수` 12, not 10).
+- Instrumented M7 (per-arrival trace: lock value before raising, pending, dropped). Over four
+  P+M runs the harness lock was never released between arrivals and the first drop was always
+  arrival 101, but `pendingAtStart` was 2 in three of four runs: M7 started with two arrivals
+  from the previous case still queued. Without M7's drain precondition they occupy two of the
+  100 slots, so two more arrivals are dropped (12 = 5 + 7).
+- Cause: M5 raised two arrivals and immediately waited for `문자 도착 대기 = 0`. A raised signal
+  only creates executors; the handlers that increment the counter run on a later engine tick,
+  so the wait passed at once and M5 ended before its arrivals were counted. M7r reproduces
+  this deterministically: pending is 0 in the raising JavaScript task and 2 two ticks later.
+- Fix (harness only, app unchanged): `ticks(n)` waits for real engine ticks
+  (`createjs.Ticker.getTicks()`); M5 waits two ticks before its drain wait. After the fix
+  `pendingAtStart` was 0 in all runs (three on the key-queue candidate, one on #43), and M7
+  passes. M7 keeps its drain precondition.
+- Rule for new cases: after raising signals, wait for ticks before using a counter as a barrier.

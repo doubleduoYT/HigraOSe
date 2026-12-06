@@ -153,6 +153,12 @@ try {
   const click = (sceneName, name) => [RELEASE.test(name) ? "when_object_click_canceled"
     : "when_object_click", object(sceneName, name)];
   const settle = (ms = 400) => page.waitForTimeout(ms);
+  // Barrier: a raised signal only creates executors; its handlers run on a later engine tick.
+  // Wait for real ticks (not wall time) before reading state the handlers change.
+  async function ticks(n = 2) {
+    const t0 = await page.evaluate(() => createjs.Ticker.getTicks());
+    await page.waitForFunction(([t0, n]) => createjs.Ticker.getTicks() >= t0 + n, [t0, n], { timeout: 5000 });
+  }
   const aligned = (values) => values.every((v) => v === values[0]);
 
   const phoneColumns = ["전화 기록 상대", "전화 기록 방향", "전화 기록 결과", "전화 기록 시간"];
@@ -601,7 +607,8 @@ try {
     await burst([click("mesg", "문자 상대 1")]);
     await waitValue("문자 갱신 중", "");
     await burst([click("mesg", "문자 삭제 버튼"), ["signal", arrival], ["signal", arrival], click("mesg", "문자 이전 버튼")]);
-    await waitValue("문자 도착 대기", 0);
+    await ticks();                                   // let the arrival handlers count first
+    await waitValue("문자 도착 대기", 0, 60000);
     await waitValue("문자 갱신 중", "");
     await settle();
     const lens = await lengths(messageColumns);
@@ -612,6 +619,24 @@ try {
       aligned(lens) && await idsOk() && (row === 0 || owner === peer),
       `rows=${lens.join("/")} shownRow=${row} rowOwnedBySelected=${row === 0 || owner === peer}`, "invariant");
     await burst([click("mesg", "문자 닫기 버튼")]);
+  });
+
+  // M7 root cause (deterministic): a signal raised in one JavaScript task is not counted until
+  // the next engine tick, so "pending = 0" read right after raising is a false barrier. M5
+  // used it and could leave up to two arrivals queued; M7 then had fewer free slots.
+  if (only.includes("M") && has("문자 누락 수")) await messageCase("M7r Pending reads 0 until the arrival handlers' tick", async () => {
+    await waitValue("문자 도착 대기", 0, 60000);
+    const same = await page.evaluate(([lock, sig, pend]) => {
+      Entry.variableContainer.getVariable(lock).setValue("1");
+      Entry.engine.raiseMessage(sig); Entry.engine.raiseMessage(sig);
+      return String(Entry.variableContainer.getVariable(pend).getValue());
+    }, [variable("문자 갱신 중"), arrival, variable("문자 도착 대기")]);
+    await ticks();
+    const later = await read("문자 도착 대기");
+    await write("문자 갱신 중", "");
+    await waitValue("문자 도착 대기", 0, 60000);
+    record("M7r Pending reads 0 until the arrival handlers' tick", same === "0" && String(later) === "2",
+      `pending in the raising task=${same}, after two ticks=${later} (harness barriers must wait for ticks)`, "invariant");
   });
 
   // Follow-up 340: arrivals beyond the pending bound are counted and shown.
@@ -625,19 +650,29 @@ try {
       await waitValue("문자 도착 대기", 0, 60000);
       const dropped0 = Number(await read("문자 누락 수"));
       const next = Number(await read("문자 다음 ID"));
+      // Trace per arrival: lock value seen before raising (anything but "1" after the first
+      // means a consumer released the harness lock), pending and dropped after raising.
+      const trace = [];
       try {
         for (let i = 0; i < 105; i++) {
-          await page.evaluate(([lock, sig]) => {
+          trace.push(await page.evaluate(([lock, sig, pend, drop]) => {
+            const v = (id) => String(Entry.variableContainer.getVariable(id).getValue());
+            const before = v(lock);
             Entry.variableContainer.getVariable(lock).setValue("1"); Entry.engine.raiseMessage(sig);
-          }, [variable("문자 갱신 중"), arrival]);
+            return [before, v(pend), v(drop)];
+          }, [variable("문자 갱신 중"), arrival, variable("문자 도착 대기"), variable("문자 누락 수")]));
           await page.waitForTimeout(20);
         }
         await page.waitForTimeout(300);
       } finally {
         await write("문자 갱신 중", "");
       }
+      const released = trace.slice(1).filter(([before]) => before !== "1").length;
+      const firstDrop = trace.findIndex(([, , d]) => Number(d) > dropped0);
+      const m7trace = `lockReleasedBetweenArrivals=${released} firstDropSeenAtArrival=${firstDrop} pendingSeenAt0=${trace[0][1]}`;
+      if (process.env.EDGE_DEBUG) console.log("M7 trace", JSON.stringify(trace));
       await waitValue("문자 도착 대기", 0, 60000);
-      await waitValue("문자 누락 수", dropped0 + 5);
+      await waitValue("문자 누락 수", dropped0 + 5).catch((error) => { throw new Error(`${error.message} ${m7trace}`); });
       await page.waitForTimeout(400);
       const shown = await text();
       if (process.env.EDGE_PREVIEWS) await page.locator("#workspace canvas").first()
@@ -650,7 +685,7 @@ try {
       const cleared = await text();
       record("M7 Arrivals beyond the bound are counted and shown in the title",
         shown === `문자 · 놓친 메시지 ${dropped0 + 5}건` && stored === 100 && aligned(lens) && cleared === "문자",
-        `stored=${stored}/105 title=${JSON.stringify(shown)} afterTap=${JSON.stringify(cleared)} rows=${lens.join("/")} pendingAtStart=${pending0}`);
+        `stored=${stored}/105 title=${JSON.stringify(shown)} afterTap=${JSON.stringify(cleared)} rows=${lens.join("/")} pendingAtStart=${pending0} ${m7trace}`);
     });
   }
 
