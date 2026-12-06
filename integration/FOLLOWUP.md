@@ -11,13 +11,26 @@ lead-requested policy patches and builds a **separate** candidate:
 | `240_phone_music_last_action` | The call's own pause/resume casts (14) are bracketed by the local marker `전화 음악 자체 조작`. Any 음악 재생/일시정지/다음/이전 signal received while a call is active and the marker is 0 clears `전화 음악 재개`, so the music state the user left is kept at call end. |
 | `340_messages_overflow_notice` | The 100-entry pending bound is unchanged. An arrival over the bound increments the local `문자 누락 수`; the title reads `문자 · 놓친 메시지 N건` while N > 0. Tapping the title dismisses it; a fresh boot resets it. |
 
-Verify with `tools/verify_usertest.py --followup --expected-sha256 f47390ab…ccb7` (accepts the
-two new zero-initialised scalars; `--phase3` alone rejects them as unreviewed).
+Verify with (accepts the two new zero-initialised scalars; `--phase3` alone rejects them as
+unreviewed; `--followup` implies the Phase 3 checks):
+
+```sh
+python3 tools/verify_usertest.py BASELINE.ent 06-system.ent --followup \
+  --expected-sha256 f47390ab666a960672d1beb8c85dfee7663043144d83fdd1167d9a43b8ddccb7
+```
 
 Runtime (Claude-run, local EntryJS, injected events): `entryjs-edge.mjs` normative 22/22,
 invariant 11/11 (new P9a–d, M7; B2 also checks both scalars reset on boot); `entryjs-system.mjs`
 pass; `entryjs-smoke.mjs` with phase 3/real timeout/touch pass (2/2 reruns; one earlier run
 failed before the project started because the player's debug panel covered `#start-gate`).
+
+Scope of 340: it counts only arrivals that reach the receiver in `mesg` while 100 are already
+pending. Entry delivers signals only to the current scene, so an arrival raised while another
+scene is shown is not received and not counted (EDGE M4). The title text is kept as built so the
+candidate bytes do not change.
+
+Known pre-existing bug in this candidate too: Enter while the shell prints stops the project
+(#42, EDGE K1/K3). It is fixed only in the separate candidate on `claude/shell-print-lock`.
 
 Limits: manual music control during a call is only reachable through signals today (the music
 app's buttons are in another scene, and leaving the call scene ends the call). A manual action
