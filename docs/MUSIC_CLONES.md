@@ -24,6 +24,7 @@ Implications (proposals, not done):
   ```
 
   `--strict` (every object one variant) is expected to fail on this project because of the intentional music-scene variant.
+  `--expect` checks counts and complete evidence only. A different variant with the same counts still passes; when the exact content matters, keep the `--json` report (script hash per variant) and compare it.
 - An automatic sync tool would have to preserve the music-scene difference. It is out of scope until the lead approves structural changes.
 
 ## What "identical" means
@@ -39,5 +40,13 @@ script/sprite/selected picture, including `entity`, must match exactly. Evidence
 resource has no archive content (always the case for a bare `project.json`). The archive is read
 with the bounded `ent_privacy` reader, which rejects duplicate member paths, unsafe links and size
 overruns; any read error stops the tool with exit 2 and no report.
+
+Malformed input also stops with exit 2 and a fixed message: a project whose shapes are not
+supported (objects not a list, names or resource paths that are not text, ...), nesting too deep
+to walk, or a selection with no object (`--names` empty or `'*'` with no shared name). The text
+report escapes control, bidi and zero-width characters. `--redact` limits only what the report
+prints: names become labels, hashes are dropped, a block type is shown only when it looks like an
+Entry block type (lowercase identifier), others become `type-N` and user function blocks become
+`function-N`. Error messages are fixed strings in every mode.
 
 Other names used in more than one scene (`--names '*'`) are `bg1` (4 clones, 4 variants) and `time` (2 clones, 2 variants). They are scene-specific by design and were not reviewed further.

@@ -236,5 +236,89 @@ class CloneDiffTests(unittest.TestCase):
                         cd.load_archive(path)
 
 
+class AdversarialInputTests(unittest.TestCase):
+    """Malformed or hostile projects: fixed diagnostics, exit 2, no input values echoed."""
+    MARKER = "개인정보-ZQX"
+
+    def run_cli(self, proj, *args):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "p.json"
+            path.write_text(json.dumps(proj, ensure_ascii=False) if not isinstance(proj, str) else proj,
+                            encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cd.main([str(path), *args])
+            return code, out.getvalue(), err.getvalue()
+
+    def test_wrong_shapes_rejected_with_fixed_reason(self):
+        good = project([service("A", "1"), service("B", "2")])
+        cases = {
+            "top-level list": [good],
+            "objects not list": dict(good, objects={"x": 1}),
+            "object not dict": dict(good, objects=[self.MARKER]),
+            "name not text": dict(good, objects=[dict(service("A", "1"), name=[self.MARKER])]),
+            "sprite not dict": dict(good, objects=[dict(service("A", "1"), sprite=self.MARKER)]),
+            "sounds not list": dict(good, objects=[dict(service("A", "1"), sprite={"sounds": self.MARKER})]),
+            "fileurl not text": dict(good, objects=[dict(service("A", "1"), sprite={"sounds": [{"fileurl": [1]}]})]),
+            "scene name not text": dict(good, scenes=[{"id": "A", "name": {"x": self.MARKER}}]),
+        }
+        for name, proj in cases.items():
+            with self.subTest(name):
+                code, out, err = self.run_cli(proj)
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("project shape not supported", err)
+                self.assertNotIn(self.MARKER, err)
+
+    def test_deep_nesting_and_odd_blocks_fail_closed(self):
+        code, out, err = self.run_cli("[" * 100000 + "]" * 100000)
+        self.assertEqual((code, out), (2, ""))
+        self.assertNotIn("Traceback", err)
+        depth = 20000
+        deep = '[[' + '{"id":"n","type":"x","statements":[],"params":[' * depth + ']}' * depth + ']]'
+        code, out, err = self.run_cli(project([dict(service("A", "1"), script=deep), service("B", "2")]))
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err.strip(), "error: report could not be built: RecursionError")
+        odd = service("A", "1")
+        odd["script"] = json.dumps([[{"id": "h", "type": 5, "params": 7, "statements": "x"}]])
+        code, out, err = self.run_cli(project([odd, service("B", "2")]))
+        self.assertIn(code, (0, 2))
+        self.assertTrue(err == "" or err.startswith("error: report could not be built:"))
+
+    def test_redaction_allowlists_block_types(self):
+        weird = f"{self.MARKER}\u202e<type>"
+        objects = [service("A", "1"), service("C", "3")]
+        threads = json.loads(objects[1]["script"])
+        threads.append([block("h9", weird), block("f9", "func_abc123")])
+        objects[1]["script"] = json.dumps(threads)
+        report = cd.compare(project(objects), ("MusicService",), assets=assets_for(objects))
+        hidden = cd.redact(report)
+        rendered = json.dumps(hidden, ensure_ascii=False) + cd.to_text(hidden)
+        self.assertNotIn(self.MARKER, rendered)
+        self.assertNotIn("func_abc123", rendered)
+        self.assertIn("type-1", rendered)
+        # Known Entry types stay readable; a user function block inside a changed thread is labelled.
+        plain = [service("A", "1"), service("C", "3", extra=True)]
+        threads = json.loads(plain[1]["script"])
+        threads[0].append(block("f8", "func_abc123"))
+        plain[1]["script"] = json.dumps(threads)
+        shown = json.dumps(cd.redact(cd.compare(project(plain), ("MusicService",), assets=assets_for(plain))))
+        self.assertIn("when_scene_start", shown)
+        self.assertIn("function-1", shown)
+        self.assertNotIn("func_abc123", shown)
+        # Unredacted text output escapes control and bidi characters.
+        text = cd.to_text(report)
+        self.assertNotIn("\u202e", text)
+        self.assertIn("\\u202e", text)
+
+    def test_zero_selected_objects_rejected(self):
+        proj = project([dict(service("A", "1"), name="Only")])
+        for args in (("--names", "*"), ("--names", " , ")):
+            with self.subTest(args):
+                code, out, err = self.run_cli(proj, *args)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("no objects selected", err)
+
+
 if __name__ == "__main__":
     unittest.main()

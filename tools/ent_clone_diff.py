@@ -21,8 +21,15 @@ two clones, a script cannot be parsed, or a referenced resource has no archive c
 Archive errors (bad tar, duplicate member path, size limits) stop the tool with exit 2.
 
 Output: object/scene names, thread heads, block types and counts, script hashes. Parameter
-values are never printed. --redact replaces every name with an opaque label (object-1, scene-3,
-ref-7) and drops script hashes, so only block types and counts remain.
+values are never printed. Text output escapes control and invisible format characters.
+--redact applies to the report only (stdout): every name becomes an opaque label (object-1,
+scene-3, ref-7), script hashes are dropped, and a block type is printed only when it looks like
+an Entry block type (lowercase identifier); other types become type-N and user function
+blocks become function-N. Diagnostics on stderr are fixed strings in every mode. --redact does
+not make the input or the reader "redacted": it only limits what this tool prints.
+
+Malformed projects (wrong shapes, non-text types or names, nesting too deep) and selections
+with no object stop the tool with exit 2 and a fixed message; nothing partial is printed.
 
     python3 tools/ent_clone_diff.py candidate.ent [--names A,B|'*'] [--json] [--redact]
         [--strict | --expect NAME=CLONES:VARIANTS ...]
@@ -30,6 +37,8 @@ ref-7) and drops script hashes, so only block types and counts remain.
 --strict  exit 1 unless every requested object has complete evidence and one variant.
 --expect  exit 1 unless the named object has complete evidence and exactly that many clones
           and variants (e.g. MusicService=16:2 for the known music-scene variant).
+          It checks counts only: a different variant with the same counts still passes. Pin the
+          JSON report (script hashes per variant) when the exact content matters.
 """
 from __future__ import annotations
 
@@ -56,6 +65,41 @@ GROUP_FIELDS = ("script", "resources", "attributes", "entity")
 
 class CloneDiffError(Exception):
     """The archive could not be read completely; no report is produced."""
+
+
+SAFE_TYPE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_INVISIBLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+def _printable(text: str) -> str:
+    """Escape control, bidi and zero-width characters for terminal output."""
+    return _INVISIBLE.sub(lambda m: f"\\u{ord(m.group()):04x}", text)
+
+
+def _require(condition: bool, reason: str) -> None:
+    if not condition:
+        raise CloneDiffError(f"project shape not supported: {reason}")
+
+
+def validate(project: Any) -> None:
+    """Shapes compare() relies on. Reasons are fixed strings, never input values."""
+    _require(isinstance(project, dict), "project is not an object")
+    for key, what in (("scenes", "scene"), ("objects", "object")):
+        items = project.get(key, [])
+        _require(isinstance(items, list) and all(isinstance(i, dict) for i in items), f"{key} is not a list of objects")
+        for item in items:
+            for field in ("id", "name") + (("scene",) if key == "objects" else ()):
+                _require(isinstance(item.get(field, ""), str), f"{what} {field} is not text")
+    for obj in project.get("objects", []):
+        sprite = obj.get("sprite")
+        _require(sprite is None or isinstance(sprite, dict), "sprite is not an object")
+        for kind in RESOURCE_KINDS:
+            resources = (sprite or {}).get(kind, [])
+            _require(isinstance(resources, list) and all(isinstance(r, dict) for r in resources),
+                     f"{kind} is not a list of objects")
+            for res in resources:
+                for field in ("id", "name", "fileurl", "filename"):
+                    _require(isinstance(res.get(field) or "", str), f"resource {field} is not text")
 
 
 def _digest(value: Any) -> str:
@@ -85,9 +129,11 @@ def load_archive(path: Path) -> tuple[dict, dict[str, tuple[str, int]]]:
     if project_bytes is None:
         raise CloneDiffError("archive has no project")
     try:
-        return json.loads(project_bytes), assets
-    except ValueError:
+        project = json.loads(project_bytes)
+    except (ValueError, RecursionError):
         raise CloneDiffError("project is not valid JSON") from None
+    validate(project)
+    return project, assets
 
 
 def asset_digests(path: Path) -> dict[str, tuple[str, int]]:
@@ -136,6 +182,11 @@ def _ambiguous_references(obj: dict, threads: list[list[dict]], project: dict) -
     return count
 
 
+def _type(block: dict) -> str:
+    kind = block.get("type")
+    return kind if isinstance(kind, str) else "(non-text type)"
+
+
 def _walk(node: Any):
     if isinstance(node, dict) and "type" in node:
         yield node
@@ -152,7 +203,7 @@ def _walk(node: Any):
 
 def _types(block: Any) -> list[str]:
     """Flattened block-type sequence of one block tree (params and statements)."""
-    return [b["type"] for b in _walk(block)]
+    return [_type(b) for b in _walk(block)]
 
 
 def _thread_key(thread: list[dict], alias: dict[str, str]) -> str:
@@ -163,7 +214,7 @@ def _head(thread: list[dict], alias: dict[str, str]) -> dict:
     if not thread:
         return {"type": "(empty)", "refs": []}
     head = thread[0]
-    return {"type": head.get("type", "?"),
+    return {"type": _type(head) if "type" in head else "?",
             "refs": [alias[p] for p in head.get("params") or [] if isinstance(p, str) and p in alias]}
 
 
@@ -307,8 +358,14 @@ def redact(report: dict) -> dict:
             labels[key] = f"{kind}-{sum(1 for k in labels if k[0] == kind) + 1}"
         return labels[key]
 
+    def kind(t: str) -> str:
+        if t.startswith("func_"):
+            return label("function", t)
+        return t if SAFE_TYPE.fullmatch(t) or t in ("?", "(empty)", "(non-text type)") else label("type", t)
+
     def head(h: dict) -> dict:
-        return {"type": h["type"], "refs": [r.split(":", 1)[0] + ":" + label("ref", r) for r in h["refs"]]}
+        return {"type": kind(h["type"]),
+                "refs": [r.split(":", 1)[0] + ":" + label("ref", r) for r in h["refs"]]}
 
     out: dict[str, Any] = {"redacted": True, "objects": {},
                            "evidence_complete": report["evidence_complete"],
@@ -327,7 +384,8 @@ def redact(report: dict) -> dict:
                     "common_threads": d["common_threads"],
                     "only_in_reference": [{"head": head(t["head"]), "blocks": t["blocks"]} for t in d["only_in_reference"]],
                     "only_in_variant": [{"head": head(t["head"]), "blocks": t["blocks"]} for t in d["only_in_variant"]],
-                    "changed_threads": [dict(c, head=head(c["head"])) for c in d["changed_threads"]],
+                    "changed_threads": [dict(c, head=head(c["head"]), changed_types=[kind(t) for t in c["changed_types"]])
+                                        for c in d["changed_threads"]],
                 }
             new["variants"].append(item)
         if entry.get("reference_scene") is not None:
@@ -371,7 +429,7 @@ def to_text(report: dict) -> str:
         lines.append("evidence incomplete (see above); nothing was modified")
     else:
         lines.append("all identical" if report["all_identical"] else "clones differ (report only; nothing was modified)")
-    return "\n".join(lines)
+    return "\n".join(_printable(line) for line in lines)
 
 
 EXPECT = re.compile(r"(?P<name>[^=]+)=(?P<clones>\d+):(?P<variants>\d+)")
@@ -409,7 +467,11 @@ def main(argv: list[str] | None = None) -> int:
         expectations.append((match["name"], int(match["clones"]), int(match["variants"])))
     try:
         if args.archive.suffix == ".json":
-            project, assets = json.loads(args.archive.read_text(encoding="utf-8")), None
+            try:
+                project, assets = json.loads(args.archive.read_text(encoding="utf-8")), None
+            except RecursionError:
+                raise CloneDiffError("project is not valid JSON") from None
+            validate(project)
         else:
             project, assets = load_archive(args.archive)
     except CloneDiffError as error:
@@ -426,9 +488,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         names = tuple(n for n in (x.strip() for x in args.names.split(",")) if n)
     names = tuple(dict.fromkeys(names + tuple(name for name, _, _ in expectations)))
-    report = compare(project, names, assets)
-    shown = redact(report) if args.redact else report
-    print(json.dumps(shown, ensure_ascii=False, indent=2) if args.json else to_text(shown))
+    if not names:
+        print("error: no objects selected", file=sys.stderr)
+        return 2
+    try:
+        report = compare(project, names, assets)
+        shown = redact(report) if args.redact else report
+        output = json.dumps(shown, ensure_ascii=False, indent=2) if args.json else to_text(shown)
+    except (RecursionError, TypeError, KeyError, ValueError, AttributeError, IndexError) as error:
+        print(f"error: report could not be built: {type(error).__name__}", file=sys.stderr)
+        return 2
+    print(output)
     if args.strict:
         return 0 if report["all_identical"] else 1
     if expectations:
