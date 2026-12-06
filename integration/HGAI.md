@@ -11,20 +11,47 @@ node integration/entryjs-hgai.mjs /path/to/pinned-tess /path/to/playwright/index
 ```
 
 The player checkout used here is `f38c1509e164c5cc836770297989983eaeb4aa90` with
-`@entrylabs/entry@4.0.22`. The runner uses the native start and back scripts and
-canvas input event. It compares one original row privately, then places synthetic
-questions and answers at the first native binary-search probe in their respective
-table partitions. This checks routing, response retrieval, formatting and streaming
-while leaving the archive and model weights intact. The synthetic fixtures exercise
-selected paths. They do not test sorting or every row of the published search tables.
+`@entrylabs/entry@4.0.22`. The runner fires the native Start, canvas input and
+Back events. A successful turn requires the old input to close, a complete
+answer for the submitted question, and the next input to open.
 
-The local serve session blocks browser requests outside loopback except for
-intercepted vendor asset responses. Browser reports and API requests are blocked.
-Questions and answers stay out of the report. Each completed turn reports mode,
-answer length and elapsed time through the next visible input. Timeouts report
-numeric search and generation progress. The limit applies per turn and defaults to
-240 seconds because the local model can take minutes even for one-character input. The Chromium JS heap metric is a point
-sample and excludes native allocations. A failed case exits nonzero. The runner
-checks history bounds, stability of other list lengths, identical generated text
-on repeat, and that an interrupted turn stops writing to the transcript after Back.
-This environment does not cover physical keyboard or Entry Offline import.
+One private stored row is checked in place. Midpoint fixtures cover Korean,
+English and normalized lookup. A separate sorted synthetic fixture traverses
+both sides of each binary search and checks global rows 4,800/4,801 and
+9,600/9,601. Fixtures are restored in the browser after each case. The archive
+and model weights are read-only. Back is tested after the generator advances,
+then a known synthetic question checks that re-entry can answer again.
+
+The local server blocks API and browser-report requests. External requests
+are blocked except for intercepted vendor asset responses. Logs contain
+counts, modes and measurements. The fallback benchmark starts when the input
+is submitted and samples these events in the renderer:
+
+| Metric | Event observed |
+| --- | --- |
+| `generationStartMs` | The search misses and the V7 loading row appears |
+| `firstPieceMs` | The first nonempty text appears in the V7 row |
+| `finalPieceMs` | The completed nonempty V7 row replaces the cursor |
+| `inputReadyMs` | The next input opens |
+| `scriptTicks`, `scriptMs` | HGAI2 object updates and the synchronous time spent in them |
+| `searchTicks`, `searchScriptMs` | The same script measurements at the generation-start sample |
+
+All timestamps are relative to submission. Animation-frame polling adds up
+to one sample interval under steady rendering and can lag longer if rendering
+stalls. Script time excludes work outside the HGAI2 object update and is not
+whole-browser CPU time. Chromium JS heap excludes native allocations.
+The 240-second default is per turn. Anything incomplete at the configured
+limit fails the check.
+
+## Official Entry Offline comparison
+
+1. On a supported Windows or macOS machine, open a private copy of the same
+   checksum in [Entry Offline](https://playentry.org/download/offline) while
+   disconnected. Record the app version, OS and device.
+2. Try short `§` and long `zqxvjjqzx` synthetic inputs from a fresh HGAI
+   session. Repeat each three times. From input submission, record elapsed
+   time when the generation indicator appears, the first text appears, the
+   cursor disappears and the input reopens.
+3. Repeat a long input and use Back after the first text. Confirm that the
+   screen exits promptly and that re-entry accepts a new question. Record
+   timings and pass/fail without recording the transcript or the archive.
