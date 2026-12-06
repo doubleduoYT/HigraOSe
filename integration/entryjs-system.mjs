@@ -82,6 +82,20 @@ try {
   const expect = async (name, value) => page.waitForFunction(({ id, value }) =>
     String(Entry.variableContainer.getVariable(id).getValue()) === String(value),
     { id: variable(name), value }, { timeout: 8000 });
+  async function shellReady(timeout = 15000) {
+    // Ready = 셸 활성화 is 1, the screen ends with the "$ " prompt and is unchanged for 150 ms.
+    const ids = ["셸 활성화", "셸 화면 문자열"].map(variable);
+    const end = Date.now() + timeout;
+    let last = null, since = Date.now();
+    while (Date.now() < end) {
+      const [active, screen] = await page.evaluate((ids) => ids.map((id) =>
+        String(Entry.variableContainer.getVariable(id).getValue())), ids);
+      if (active + screen !== last) { last = active + screen; since = Date.now(); }
+      else if (active === "1" && /\$ $/.test(screen) && Date.now() - since >= 150) return;
+      await page.waitForTimeout(25);
+    }
+    throw new Error("timeout waiting for the shell prompt");
+  }
   async function command(line, destination) {
     await page.evaluate(({ id, line, signal, done }) => {
       Entry.variableContainer.getVariable(done).setValue(0);
@@ -97,8 +111,8 @@ try {
   await scene("shell");
   await expect("셸 활성화", 1);
   // The shell scene's own start threads share the shell function's globals; a line
-  // injected before they finish can resolve against stale state (observed flake).
-  await page.waitForTimeout(1500);
+  // injected before the prompt is printed can resolve against stale state (observed flake).
+  await shellReady();
   await command("cd /tmp");
   assert.equal(await read("셸 현재 경로"), "/tmp");
   await command("mkdir phase3");
@@ -159,7 +173,7 @@ try {
     await command("lock", "lock");
     await scene("shell");
     await expect("셸 활성화", 1);
-    await page.waitForTimeout(1500);
+    await shellReady();
     await command("open home", "home");
     await scene("HGAI3");
     const button = project.objects.find((o) =>

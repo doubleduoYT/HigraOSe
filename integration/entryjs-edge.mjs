@@ -59,6 +59,7 @@ try {
   const runtimeErrors = [];
   page.on("pageerror", (error) => runtimeErrors.push(String(error).slice(0, 120)));
   page.on("console", (event) => {
+    if (process.env.EDGE_DEBUG && event.type() === "error") console.error(`[page] ${event.text().slice(0, 400)}`);
     if (/Runtime Error/.test(event.text())) runtimeErrors.push(event.text().slice(0, 120));
   });
   const origin = new URL(server.url).origin;
@@ -73,6 +74,10 @@ try {
     null, { timeout: 30_000 });
   await page.locator("#start-gate").click();
   await page.locator("#start-gate").waitFor({ state: "detached" });
+  if (process.env.EDGE_DEBUG) await page.evaluate(() => {
+    const report = window.tessReportError;
+    window.tessReportError = (kind, error) => { console.error(`[report] ${kind} ${error?.message} ${String(error?.stack).slice(0, 900)}`); return report(kind, error); };
+  });
 
   const sceneId = (name) => project.scenes.find((s) => s.name === name).id;
   const variable = (name) => {
@@ -105,6 +110,23 @@ try {
       { id: variable(name), expected }, { timeout }).catch(() => {
         throw new Error(`timeout waiting for ${name} = ${JSON.stringify(expected)}`);
       });
+  }
+  // Shell readiness: the start thread prints the banner and the prompt one character per
+  // frame (~1.8 s) through the same globals the command function uses. Ready means the
+  // screen ends with the prompt and has not changed for 150 ms.
+  async function shellReady(timeout = 10000) {
+    const ids = ["셸 활성화", "셸 화면 문자열"].map(variable);
+    const end = Date.now() + timeout;
+    let last = null, since = Date.now();
+    while (Date.now() < end) {
+      const [active, screen] = await page.evaluate((ids) => ids.map((id) =>
+        String(Entry.variableContainer.getVariable(id).getValue())), ids);
+      const key = active + screen;
+      if (key !== last) { last = key; since = Date.now(); }
+      else if (active === "1" && /\$ $/.test(screen) && Date.now() - since >= 150) return;
+      await page.waitForTimeout(25);
+    }
+    throw new Error("timeout waiting for the shell prompt");
   }
   // Bounded observation: true only if the value stays as given for the whole window.
   async function holds(name, expected, ms) {
@@ -141,7 +163,7 @@ try {
   const play = message("음악 재생");
   const pause = message("음악 일시정지");
 
-  const only = process.env.EDGE_ONLY ?? "PMVBA";
+  const only = process.env.EDGE_ONLY ?? "PMVBAK";
   // ---------- Phone ----------
   async function phoneCase(name, body) {
     if (!only.includes("P")) return;
@@ -612,6 +634,10 @@ try {
     });
   }
 
+  const fs = async () => {
+    const [p, k, c] = await Promise.all(["셸 FS 경로", "셸 FS 종류", "셸 FS 내용"].map(rows));
+    return { p, k, c, aligned: p.length === k.length && p.length === c.length };
+  };
   // ---------- VFS extras ----------
   if (only.includes("V")) {
   async function command(line) {
@@ -623,14 +649,10 @@ try {
     await waitValue("Synthetic edge done", 1, 10000);
     await page.waitForTimeout(120);
   }
-  const fs = async () => {
-    const [p, k, c] = await Promise.all(["셸 FS 경로", "셸 FS 종류", "셸 FS 내용"].map(rows));
-    return { p, k, c, aligned: p.length === k.length && p.length === c.length };
-  };
   await scene("shell");
   await waitValue("셸 활성화", 1);
-  // Let the shell scene's own start threads finish before injecting a line.
-  await settle(1500);
+  // Let the shell scene's own start threads finish (prompt printed and stable) first.
+  await shellReady(15000);
   const probe = (process.env.EDGE_PROBE ?? "").split(";").filter(Boolean);
   for (const line of probe) {
     await command(line);
@@ -757,6 +779,105 @@ try {
     record("S1 Every scene starts without Entry runtime errors",
       sweep.every((item) => item.endsWith(":0")), sweep.join(" "), "invariant");
   }
+
+  // ---------- Shell keyboard (real Playwright key events; runs last) ----------
+  async function engineStopped(label) {
+    const engine = await page.evaluate(() => Entry.engine.state);
+    if (engine === "run") return false;
+    if (runtimeErrors.length === 0) {
+      // Stopped by the project itself (e.g. a scene in the S1 sweep ends the project): restart.
+      await page.evaluate(() => Entry.engine.toggleRun());
+      await page.waitForFunction(() => Entry.engine.state === "run", null, { timeout: 10000 });
+      await settle(2000);
+      return false;
+    }
+    record(label, false, `not run: Entry engine is "${engine}" after an earlier runtime error`);
+    return true;
+  }
+  // A runtime error stops the whole Entry engine, so these cases run after every other group.
+  // While the engine is stopped no later case can pass; each records that instead.
+  if (only.includes("K") && !(await engineStopped("K0 Shell start timeline"))) {
+    // Timeline of the shell scene start: when does the banner/prompt printing finish?
+    await scene("home");
+    await settle(500);
+    await scene("shell");
+    const t0 = Date.now();
+    const samples = [];
+    let last = null, stableSince = Date.now();
+    while (Date.now() - t0 < 6000) {
+      const [active, screen, i] = await page.evaluate((ids) => ids.map((id) =>
+        Entry.variableContainer.getVariable(id).getValue()), ["셸 활성화", "셸 화면 문자열", "셸 출력 i"].map(variable));
+      const key = `${active}|${String(screen).length}|${i}`;
+      if (key !== last) { samples.push(`${Date.now() - t0}ms a=${active} len=${String(screen).length} i=${i} tail=${JSON.stringify(String(screen).slice(-16))}`); last = key; stableSince = Date.now(); }
+      else if (Date.now() - stableSince > 600) break;
+      await page.waitForTimeout(25);
+    }
+    const activeAt = samples.find((x) => / a=1 /.test(x))?.split("ms")[0];
+    record("K0 Shell start timeline", true,
+      `셸 활성화=1 at ${activeAt} ms; screen last changed at ${samples.at(-1).split("ms")[0]} ms (banner and prompt print one character per frame)`, "info");
+  }
+  if (only.includes("K")) {
+    // Real keyboard events (Playwright -> page DOM), not injected Entry events. Not a physical device.
+    for (const early of (process.env.EDGE_K_LATE_ONLY ? [false] : [true, false])) {
+      const label = early ? "K1 Enter typed while the shell banner is printing" : "K2 Command typed after the prompt";
+      if (await engineStopped(label)) continue;
+      try {
+        await scene("home");
+        await settle(500);
+        await scene("shell");
+        await waitValue("셸 활성화", 1);
+        if (!early) await shellReady();
+        const name = early ? "kearly" : "klate";
+        const errors0 = runtimeErrors.length;
+        const before = await rows("셸 FS 경로");
+        await page.locator("#workspace canvas").first().focus().catch(() => {});
+        await page.keyboard.type(`mkdir ${name}`, { delay: 15 });
+        await page.keyboard.press("Enter");
+        // The keyboard handler clears 셸 입력줄 after running the command; then wait for the prompt.
+        let ready = true;
+        await waitValue("셸 입력줄", "", 10000).catch(() => { ready = false; });
+        if (ready) await shellReady(10000).catch(() => { ready = false; });
+        await settle(300);
+        const after = await rows("셸 FS 경로");
+        const cwd = await read("셸 현재 경로");
+        const extra = after.length - before.length;
+        const made = after.filter((p) => p.endsWith(`/${name}`));
+        const errors = runtimeErrors.length - errors0;
+        const aligned3 = (await fs()).aligned;
+        const engine = await page.evaluate(() => Entry.engine.state);
+        const ok = early
+          ? errors === 0 && ready && aligned3 && (extra === 0 || (extra === 1 && made.length === 1))
+          : errors === 0 && ready && aligned3 && extra === 1 && made.length === 1;
+        record(label, ok && engine === "run", `engine=${engine} runtimeErrors=${errors} promptBack=${ready} rows +${extra} created=${JSON.stringify(made)} cwd=${cwd} aligned=${aligned3}`);
+      } catch (error) { record(label, false, `exception ${String(error).slice(0, 160)}`); }
+    }
+  }
+
+  if (only.includes("K")) {
+    // K3: a second command typed and entered while the previous command's output is printing.
+    const label = "K3 Enter while a previous command's output is printing";
+    if (!(await engineStopped(label))) try {
+      await scene("home");
+      await settle(500);
+      await scene("shell");
+      await waitValue("셸 활성화", 1);
+      await shellReady(15000);
+      const errors0 = runtimeErrors.length;
+      await page.keyboard.type("help", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+      await page.keyboard.type("mkdir kthird", { delay: 15 });
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(6000);
+      let ready = true;
+      await shellReady(20000).catch(() => { ready = false; });
+      const engine = await page.evaluate(() => Entry.engine.state);
+      const errors = runtimeErrors.length - errors0;
+      record(label, errors === 0 && ready && engine === "run" && (await fs()).aligned,
+        `engine=${engine} runtimeErrors=${errors} promptBack=${ready} created=${(await rows("셸 FS 경로")).some((p) => p.endsWith("/kthird"))}`);
+    } catch (error) { record(label, false, `exception ${String(error).slice(0, 160)}`); }
+  }
+
 
   record("R1 No Entry runtime errors", runtimeErrors.length === 0,
     `${runtimeErrors.length} event(s)${runtimeErrors.length ? ": " + runtimeErrors.slice(0, 3).join(" | ") : ""}`, "invariant");
