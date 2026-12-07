@@ -14,7 +14,7 @@ from _communications import Blocks, TEMPLATES
 MANIFEST = "assets/comm-ui/manifest.json"
 # Templates the redesign needs that the helper does not list yet (first block of the type).
 for _kind in ("show", "hide", "locate_xy", "set_scale_size", "change_effect_amount",
-              "text_change_font_color"):
+              "text_change_font_color", "repeat_while_true"):
     TEMPLATES.setdefault(_kind, None)
 
 TAB_SCENES = ("연락처", "키패드", "최근")

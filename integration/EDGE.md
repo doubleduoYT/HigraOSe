@@ -111,3 +111,19 @@ Post-User-Test-2 follow-up cases (P9a–d, M7) run only when the candidate conta
   `pendingAtStart` was 0 in all runs (three on the key-queue candidate, one on #43), and M7
   passes. M7 keeps its drain precondition.
 - Rule for new cases: after raising signals, wait for ticks before using a counter as a barrier.
+
+## U1 / U2 — message paging, taps and arrivals at the cap (#23, UI stage)
+
+Synthetic rows only. U1 is the regression for Codex's pointer observation; U2 for the follow-up review
+(an arrival at the 100-row cap deletes row 1 and shifts every row).
+
+| Case | Checks |
+|---|---|
+| U1 | 60 rows: slots stay settled while idle (sampled every tick), follow 이전 within 6 ticks, and a bubble tapped in the first tick the update lock is free selects the row whose text it shows |
+| U2a | 100 rows: select an older message, a message arrives, the selection stays on it and 삭제 removes it (not the newest) |
+| U2b | 100 rows, not selecting: a bubble tapped in the first tick after the arrival is stored selects the row whose text it shows |
+
+Fix (`350`, `360`): 이전/다음 stop at the nearest row; open/delete set 표시 행 once; the slot fill no longer
+resets and settles in one tick; each bubble records the row it drew (`문자 받은/보낸 말풍선 k 행`) and a tap
+selects it; drawn rows follow the trim; 표시 행 no longer jumps to the newest row while a message is
+selected. U2 needs the drawn-row variables, so it is skipped on earlier candidates.

@@ -114,7 +114,8 @@
       ],
       "patches": [
         "phone-ui-redesign",
-        "messages-ui-redesign"
+        "messages-ui-redesign",
+        "messages-scan-once"
       ],
       "requires": [
         "communications",

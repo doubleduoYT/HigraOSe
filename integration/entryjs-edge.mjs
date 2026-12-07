@@ -759,6 +759,149 @@ try {
     });
   }
 
+  // U1 (#23 review, UI stage): bubble slots after paging. Seed 60 synthetic rows in one
+  // conversation, sample the four slots on every engine tick, page up and tap a bubble at once.
+  if (only.includes("M") && has("문자 칸 1")) {
+    await messageCase("U1 Bubble slots stay filled and follow paging within a few ticks", async () => {
+      const N = 60;
+      const tick = async (n) => { const t0 = await page.evaluate(() => createjs.Ticker.getTicks());
+        await page.waitForFunction(([t0, n]) => createjs.Ticker.getTicks() >= t0 + n, [t0, n], { timeout: 5000 }); };
+      const peer = (await rows("통신 연락처 ID"))[0];
+      await page.evaluate(({ ids, N, peer }) => {
+        const cols = ids.map((id) => Entry.variableContainer.getList(id).getArray());
+        const make = [(i) => String(i + 1), () => peer, (i) => (i % 2 ? "self" : "peer"), (i) => `u${i + 1}`, () => "0", () => "1"];
+        cols.forEach((arr, c) => arr.splice(0, arr.length, ...Array.from({ length: N }, (_, i) => ({ data: make[c](i) }))));
+      }, { ids: messageColumns.map(variable), N, peer });
+      await write("문자 다음 ID", N + 1);
+      await burst([click("mesg", "문자 상대 1")]);
+      await waitValue("문자 화면", "대화", 8000);
+      await page.waitForTimeout(3000);
+      const slotIds = [1, 2, 3, 4].map((k) => variable(`문자 칸 ${k}`));
+      const sample = (n) => page.evaluate(({ slotIds, row, n }) => new Promise((resolve) => {
+        const out = [];
+        const v = (id) => Number(Entry.variableContainer.getVariable(id).getValue());
+        const on = createjs.Ticker.on("tick", () => {
+          out.push([v(row), ...slotIds.map(v)]);
+          if (out.length >= n) { createjs.Ticker.off("tick", on); resolve(out); }
+        });
+      }), { slotIds, row: variable("문자 표시 행"), n });
+      const settled = (r) => r[4] === r[0] && r[3] === r[0] - 1 && r[2] === r[0] - 2 && r[1] === r[0] - 3;
+      const idle = await sample(90);
+      const gaps = idle.filter((r) => !settled(r)).length;
+      // Page up (▲ = 이전), then sample; then page up again and tap a bubble on the next tick.
+      await burst([click("mesg", "문자 이전 버튼")]);
+      const after = await sample(150);
+      const firstSettled = after.findIndex((r) => r[0] !== idle.at(-1)[0] && settled(r));
+      await page.waitForTimeout(1500);
+      // Tap in the first tick the update lock is free again (a tap while it is held is ignored
+      // by design): the bubble's text at that moment is what the person sees and taps.
+      const bubbleIds = [1, 2, 3, 4].flatMap((k) => ["받은", "보낸"].map((side) => [k, side, object("mesg", `문자 ${side} 말풍선 ${k}`)]));
+      const tapped = await page.evaluate(({ bubbleIds, prev, busy, diag, row }) => new Promise((resolve) => {
+        const v = (id) => Entry.variableContainer.getVariable(id).getValue();
+        const before = Number(v(row));
+        let n = 0;
+        const on = createjs.Ticker.on("tick", () => {
+          if (n++ === 0) { Entry.engine.fireEventOnEntity("when_object_click", Entry.container.getObject(prev).entity); return; }
+          if (n > 600) { createjs.Ticker.off("tick", on);
+            resolve([undefined, null, `no tap: row ${before}->${v(row)} busy=${v(busy)} ${diag.map((id) => v(id)).join("/")}`]); return; }
+          if (Number(v(row)) === before || v(busy) !== "") return;   // paging has moved the row and released the lock
+          const hit = bubbleIds.find(([, , id]) => Entry.container.getObject(id).entity.getVisible());
+          if (!hit) return;
+          createjs.Ticker.off("tick", on);
+          const e = Entry.container.getObject(hit[2]).entity;
+          const text = e.getText().trim();
+          const state = diag.map((id) => v(id));
+          Entry.engine.fireEventOnEntity("when_object_click", e);
+          resolve([hit[0], text, `${hit[1]} tick ${n} row ${before}->${v(row)} ${state.join("/")}`]);
+        });
+      }), { bubbleIds, prev: object("mesg", "문자 이전 버튼"), busy: variable("문자 갱신 중"), row: variable("문자 표시 행"),
+            diag: ["문자 입력 열림", ...[1, 2, 3, 4].flatMap((k) => [`문자 받은 말풍선 ${k} 행`, `문자 보낸 말풍선 ${k} 행`])]
+              .filter((name) => has(name)).map(variable) });
+      const visibleK = tapped[0], shownText = tapped[1];
+      await tick(3);
+      const rowAtTap = Number(await read("문자 표시 행"));
+      const slotsAtTap = await Promise.all([1, 2, 3, 4].map((k) => read(`문자 칸 ${k}`)));
+      const picked = rowAtTap;
+      const selected = String(await read("문자 선택 모드"));
+      const bodyPicked = picked ? (await rows("문자 본문"))[picked - 1] : null;
+      // Leave the conversation as found: cancel selection, back to the list.
+      await write("문자 선택 모드", 0);
+      await burst([click("mesg", "문자 닫기 버튼")]);
+      await waitValue("문자 화면", "목록", 8000).catch(() => {});
+      const ok = gaps === 0 && firstSettled >= 0 && firstSettled <= 6 && visibleK && selected === "1" && bodyPicked === String(shownText).trim();
+      record("U1 Bubble slots stay filled and follow paging within a few ticks", ok,
+        `unsettledTicksWhileIdle=${gaps}/90 ticksToFollowPaging=${firstSettled} rowAtTap=${rowAtTap} slotsAtTap=${slotsAtTap.join(",")} tappedSlot=${visibleK} selected=${selected} selectionMatchesShownText=${bodyPicked === String(shownText).trim()} atTap=${tapped[2] ?? "-"}`);
+    });
+  }
+
+  // U2 (#23 review, Codex): at the 100-row cap an arrival deletes row 1 and shifts every row.
+  // (a) a selected older message stays selected and is the one 삭제 removes; (b) a bubble tapped
+  // in the first tick after an arrival selects the message whose text it showed.
+  if (only.includes("M") && has("문자 받은 말풍선 1 행")) {
+    await messageCase("U2 An arrival at the cap keeps the tapped and the selected message", async () => {
+      const N = 100;
+      const peer = (await rows("통신 연락처 ID"))[0];
+      await page.evaluate(({ ids, N, peer }) => {
+        const cols = ids.map((id) => Entry.variableContainer.getList(id).getArray());
+        const make = [(i) => String(i + 1), () => peer, (i) => (i % 2 ? "self" : "peer"), (i) => `v${i + 1}`, () => "1", () => "1"];
+        cols.forEach((arr, c) => arr.splice(0, arr.length, ...Array.from({ length: N }, (_, i) => ({ data: make[c](i) }))));
+      }, { ids: messageColumns.map(variable), N, peer });
+      await write("문자 다음 ID", N + 1);
+      await burst([click("mesg", "문자 상대 1")]);
+      await waitValue("문자 화면", "대화", 8000);
+      await waitValue("문자 갱신 중", "");
+      const bubbles = [1, 2, 3, 4].flatMap((k) => ["받은", "보낸"].map((side) => [k, side, object("mesg", `문자 ${side} 말풍선 ${k}`)]));
+      const visible = () => page.evaluate((list) => list.filter(([, , id]) => Entry.container.getObject(id).entity.getVisible())
+        .map(([k, side, id]) => [k, side, id, Entry.container.getObject(id).entity.getText().trim()]), bubbles);
+      const arrive = async () => {
+        const next = Number(await read("문자 다음 ID"));
+        await burst([["signal", arrival]]);
+        await waitNext(next + 1); await waitValue("문자 도착 대기", 0); await waitValue("문자 갱신 중", "");
+      };
+      // (a) select an older message, a message arrives, then 삭제.
+      await burst([click("mesg", "문자 이전 버튼")]);
+      await waitValue("문자 갱신 중", ""); await page.waitForTimeout(800);
+      const [ka, sideA, , textA] = (await visible())[0];
+      await burst([click("mesg", `문자 ${sideA} 말풍선 ${ka}`)]); await ticks(3);
+      const selectedBefore = String(await read("문자 선택 모드"));
+      await arrive();
+      const rowAfter = Number(await read("문자 표시 행"));
+      const bodies1 = await rows("문자 본문");
+      const kept = String(await read("문자 선택 모드")) === "1" && bodies1[rowAfter - 1] === textA;
+      await burst([click("mesg", "문자 삭제 버튼")]);
+      await waitValue("문자 갱신 중", ""); await ticks(3);
+      const bodies2 = await rows("문자 본문");
+      const deletedSelected = !bodies2.includes(textA) && bodies2.length === N - 1 && bodies2.at(-1) === bodies1.at(-1);
+      // (b) not selecting: tap a bubble in the first tick after the arrival is stored.
+      await write("문자 선택 모드", 0);
+      await burst([click("mesg", "문자 이전 버튼")]);
+      await waitValue("문자 갱신 중", ""); await page.waitForTimeout(800);
+      const [kb, sideB, idB] = (await visible())[0];
+      const next = Number(await read("문자 다음 ID"));
+      const tapText = await page.evaluate(({ idB, sig, nextId, busy, next }) => new Promise((resolve) => {
+        const v = (id) => Entry.variableContainer.getVariable(id).getValue();
+        const on = createjs.Ticker.on("tick", () => {
+          if (Number(v(nextId)) < next + 1 || v(busy) !== "") return;
+          createjs.Ticker.off("tick", on);
+          const e = Entry.container.getObject(idB).entity;
+          const text = e.getVisible() ? e.getText().trim() : null;
+          Entry.engine.fireEventOnEntity("when_object_click", e);
+          resolve(text);
+        });
+        Entry.engine.raiseMessage(sig);
+      }), { idB, sig: arrival, nextId: variable("문자 다음 ID"), busy: variable("문자 갱신 중"), next });
+      await ticks(3);
+      const rowB = Number(await read("문자 표시 행"));
+      const tapOk = tapText !== null && String(await read("문자 선택 모드")) === "1" && (await rows("문자 본문"))[rowB - 1] === tapText;
+      await write("문자 선택 모드", 0);
+      await burst([click("mesg", "문자 닫기 버튼")]);
+      await waitValue("문자 화면", "목록", 8000).catch(() => {});
+      record("U2 An arrival at the cap keeps the tapped and the selected message",
+        selectedBefore === "1" && kept && deletedSelected && tapOk,
+        `selected=${selectedBefore} keptAfterArrival=${kept} deleteRemovedSelected=${deletedSelected} tapAfterArrivalMatchesShown=${tapOk} (slot ${kb} ${sideB} text=${tapText} row=${rowB})`);
+    });
+  }
+
   const fs = async () => {
     const [p, k, c] = await Promise.all(["셸 FS 경로", "셸 FS 종류", "셸 FS 내용"].map(rows));
     return { p, k, c, aligned: p.length === k.length && p.length === c.length };
