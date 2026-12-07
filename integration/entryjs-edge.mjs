@@ -8,6 +8,10 @@ import { pathToFileURL } from "node:url";
 
 const [upstream, playwright, chromiumPath, root] = process.argv.slice(2);
 if (!root) throw new Error("usage: node entryjs-edge.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
+const shellCase = process.env.EDGE_SHELL_CASE;
+if (shellCase !== undefined && !/^K(?:[0-9]|1[01])$/.test(shellCase)) {
+  throw new Error("EDGE_SHELL_CASE must be K0 through K11");
+}
 const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
 const { serveProject } = await local(upstream, "packages/player/index.ts");
 const { chromium } = await local(".", playwright);
@@ -169,7 +173,7 @@ try {
   const play = message("음악 재생");
   const pause = message("음악 일시정지");
 
-  const only = process.env.EDGE_ONLY ?? "PMVBAK";
+  const only = shellCase ? "K" : (process.env.EDGE_ONLY ?? "PMVBAK");
   // ---------- Phone ----------
   async function phoneCase(name, body) {
     if (!only.includes("P")) return;
@@ -906,22 +910,24 @@ try {
   }
 
   // ---------- Shell keyboard (real Playwright key events; runs last) ----------
-  async function engineStopped(label) {
+  async function runShellCase(label) {
+    if (shellCase && !label.startsWith(shellCase + " ")) return false;
+
     const engine = await page.evaluate(() => Entry.engine.state);
-    if (engine === "run") return false;
+    if (engine === "run") return true;
     if (runtimeErrors.length === 0) {
       // Stopped by the project itself (e.g. a scene in the S1 sweep ends the project): restart.
       await page.evaluate(() => Entry.engine.toggleRun());
       await page.waitForFunction(() => Entry.engine.state === "run", null, { timeout: 10000 });
       await settle(2000);
-      return false;
+      return true;
     }
     record(label, false, `not run: Entry engine is "${engine}" after an earlier runtime error`);
-    return true;
+    return false;
   }
   // A runtime error stops the whole Entry engine, so these cases run after every other group.
   // While the engine is stopped no later case can pass; each records that instead.
-  if (only.includes("K") && !(await engineStopped("K0 Shell start timeline"))) {
+  if (only.includes("K") && await runShellCase("K0 Shell start timeline")) {
     // Timeline of the shell scene start: when does the banner/prompt printing finish?
     await scene("home");
     await settle(500);
@@ -943,9 +949,9 @@ try {
   }
   if (only.includes("K")) {
     // Real keyboard events (Playwright -> page DOM), not injected Entry events. Not a physical device.
-    for (const early of (process.env.EDGE_K_LATE_ONLY ? [false] : [true, false])) {
+    for (const early of (!shellCase && process.env.EDGE_K_LATE_ONLY ? [false] : [true, false])) {
       const label = early ? "K1 Enter typed while the shell banner is printing" : "K2 Command typed after the prompt";
-      if (await engineStopped(label)) continue;
+      if (!(await runShellCase(label))) continue;
       try {
         await scene("home");
         await settle(500);
@@ -984,7 +990,7 @@ try {
   if (only.includes("K")) {
     // K3: a second command typed and entered while the previous command's output is printing.
     const label = "K3 Enter while a previous command's output is printing";
-    if (!(await engineStopped(label))) try {
+    if (await runShellCase(label)) try {
       await scene("home");
       await settle(500);
       await scene("shell");
@@ -1012,7 +1018,7 @@ try {
     // "adddhhhh"). Deterministic with no delay. Normative once the key queue (430) is built in.
     const label = "K4 Keys typed with no delay arrive complete and in order";
     const queued = project.variables.some((v) => v.name === "셸 키 대기열");
-    if (!(await engineStopped(label))) try {
+    if (await runShellCase(label)) try {
       await scene("home");
       await settle(500);
       await scene("shell");
@@ -1053,7 +1059,7 @@ try {
       const reset = () => page.evaluate(() => { window.__lockProbe.acquires = 0; window.__lockProbe.double = 0; });
 
       const label5 = "K5 Three or more printers at once share the lock without a double acquire";
-      if (!(await engineStopped(label5))) try {
+      if (await runShellCase(label5)) try {
         await scene("home");
         await settle(500);
         await scene("shell");
@@ -1075,7 +1081,7 @@ try {
       } catch (error) { record(label5, false, `exception ${String(error).slice(0, 160)}`, "invariant"); }
 
       const label6 = "K6 Leaving the shell while printing, five times, leaves no stuck lock";
-      if (!(await engineStopped(label6))) try {
+      if (await runShellCase(label6)) try {
         const errors0 = runtimeErrors.length;
         const left = [];
         await reset();
@@ -1112,7 +1118,7 @@ try {
       const label7 = "K7 Mobile input while printing: one box, empty answer reshown, keyboard and mobile commands both run";
       const commandLock = project.variables.some((v) => v.name === "셸 명령 잠금");
       const kind7 = commandLock ? "normative" : "info";     // normative once 440 (#44) is built in
-      if (!(await engineStopped(label7))) {
+      if (await runShellCase(label7)) {
         await page.evaluate(() => { window.__device = Entry.Utils.getDeviceType; Entry.Utils.getDeviceType = () => "mobile"; });
         const askOpen = () => page.evaluate(() => Boolean(Entry.stage.inputField && !Entry.stage.inputField._isHidden));
         const answer = (text) => page.evaluate((text) => { Entry.stage.inputField.value(text); Entry.dispatchEvent("canvasInputComplete"); }, text);
@@ -1251,7 +1257,7 @@ try {
         await page.evaluate(() => { window.__device = Entry.Utils.getDeviceType; Entry.Utils.getDeviceType = () => "mobile"; });
         try {
           const label8 = "K8 Keys typed while a mobile command runs wait in the queue and run after it, in order";
-          if (!(await engineStopped(label8))) try {
+          if (await runShellCase(label8)) try {
             const errors0 = runtimeErrors.length;
             await visitShell(); await idle(); await resetAll();
             await tap(); await waitBox(); await answer("help");
@@ -1267,7 +1273,7 @@ try {
           } catch (error) { record(label8, false, `exception ${String(error).slice(0, 160)}`); }
 
           const label9 = "K9 Leaving the shell while a mobile command holds the command lock, three times, then both inputs work";
-          if (!(await engineStopped(label9))) try {
+          if (await runShellCase(label9)) try {
             const errors0 = runtimeErrors.length;
             const atExit = [], afterEntry = [];
             for (let i = 0; i < 3; i += 1) {
@@ -1294,7 +1300,7 @@ try {
           } catch (error) { record(label9, false, `exception ${String(error).slice(0, 160)}`); }
 
           const label10 = "K10 Consecutive mobile inputs: one box at a time, every command runs in order";
-          if (!(await engineStopped(label10))) try {
+          if (await runShellCase(label10)) try {
             const errors0 = runtimeErrors.length;
             await visitShell(); await idle(); await resetAll();
             const extraBox = [];
@@ -1317,7 +1323,7 @@ try {
           // A keyboard line typed before the tap is replaced by the mobile answer (known limitation,
           // reported as partialKept); the mobile command and keys typed after Enter must still run.
           const label11 = "K11 Keyboard Enter and mobile submit in the same tick, five offsets: no deadlock, mobile and later keyboard commands run";
-          if (!(await engineStopped(label11))) try {
+          if (await runShellCase(label11)) try {
             const errors0 = runtimeErrors.length;
             await visitShell(); await idle(); await resetAll();
             const runs = [];
@@ -1344,6 +1350,9 @@ try {
   }
 
 
+  if (shellCase && !results.some(({ name }) => name.startsWith(shellCase + " "))) {
+    record(shellCase + " unavailable", false, "case prerequisites are missing from this candidate");
+  }
   record("R1 No Entry runtime errors", runtimeErrors.length === 0,
     `${runtimeErrors.length} event(s)${runtimeErrors.length ? ": " + runtimeErrors.slice(0, 3).join(" | ") : ""}`, "invariant");
 } finally {
