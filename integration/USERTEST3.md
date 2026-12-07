@@ -168,3 +168,18 @@ PR 병합 전에 로컬에서만 합쳐 만든 후보와 병합 후 다시 빌�
 HIGRA_COMM_UI_POINTER=1 node integration/entryjs-smoke.mjs \
   /path/to/pinned-tess /path/to/playwright/index.mjs /path/to/chromium /private/unpacked-candidate
 ```
+
+## 셸 경계 사례 개별 실행
+
+`EDGE_SHELL_CASE=K8`로 셸 사례 하나만 새 Chromium에서 실행할 수 있어.
+`K0`부터 `K11`까지 선택할 수 있고, 아래처럼 셸 동시성 사례를 차례로
+실행하면 앞선 사례의 브라우저 상태가 이후 사례에 남지 않아.
+고정 UT3 3차 후보를 풀어 둔 경로를 사용해.
+
+```sh
+for case_id in K8 K9 K10 K11; do
+  EDGE_SHELL_CASE="$case_id" node integration/entryjs-edge.mjs \
+    /path/to/pinned-tess /path/to/playwright/index.mjs /path/to/chromium \
+    /private/unpacked-candidate || exit 1
+done
+```
