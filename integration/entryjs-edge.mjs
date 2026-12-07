@@ -759,6 +759,68 @@ try {
     });
   }
 
+  // U1 (#23 review, UI stage): bubble slots after paging. Seed 60 synthetic rows in one
+  // conversation, sample the four slots on every engine tick, page up and tap a bubble at once.
+  if (only.includes("M") && has("문자 칸 1")) {
+    await messageCase("U1 Bubble slots stay filled and follow paging within a few ticks", async () => {
+      const N = 60;
+      const tick = async (n) => { const t0 = await page.evaluate(() => createjs.Ticker.getTicks());
+        await page.waitForFunction(([t0, n]) => createjs.Ticker.getTicks() >= t0 + n, [t0, n], { timeout: 5000 }); };
+      const peer = (await rows("통신 연락처 ID"))[0];
+      await page.evaluate(({ ids, N, peer }) => {
+        const cols = ids.map((id) => Entry.variableContainer.getList(id).getArray());
+        const make = [(i) => String(i + 1), () => peer, (i) => (i % 2 ? "self" : "peer"), (i) => `u${i + 1}`, () => "0", () => "1"];
+        cols.forEach((arr, c) => arr.splice(0, arr.length, ...Array.from({ length: N }, (_, i) => ({ data: make[c](i) }))));
+      }, { ids: messageColumns.map(variable), N, peer });
+      await write("문자 다음 ID", N + 1);
+      await burst([click("mesg", "문자 상대 1")]);
+      await waitValue("문자 화면", "대화", 8000);
+      await page.waitForTimeout(3000);
+      const slotIds = [1, 2, 3, 4].map((k) => variable(`문자 칸 ${k}`));
+      const sample = (n) => page.evaluate(({ slotIds, row, n }) => new Promise((resolve) => {
+        const out = [];
+        const v = (id) => Number(Entry.variableContainer.getVariable(id).getValue());
+        const on = createjs.Ticker.on("tick", () => {
+          out.push([v(row), ...slotIds.map(v)]);
+          if (out.length >= n) { createjs.Ticker.off("tick", on); resolve(out); }
+        });
+      }), { slotIds, row: variable("문자 표시 행"), n });
+      const settled = (r) => r[4] === r[0] && r[3] === r[0] - 1 && r[2] === r[0] - 2 && r[1] === r[0] - 3;
+      const idle = await sample(90);
+      const gaps = idle.filter((r) => !settled(r)).length;
+      // Page up (▲ = 이전), then sample; then page up again and tap a bubble on the next tick.
+      await burst([click("mesg", "문자 이전 버튼")]);
+      const after = await sample(150);
+      const firstSettled = after.findIndex((r) => r[0] !== idle.at(-1)[0] && settled(r));
+      await page.waitForTimeout(1500);
+      await burst([click("mesg", "문자 이전 버튼")]);
+      await tick(2);
+      const rowAtTap = Number(await read("문자 표시 행"));
+      const shown = await page.evaluate((ids) => ids.map((id) => {
+        const e = Entry.container.getObject(id).entity; return [e.getVisible(), e.getText()]; }),
+        [1, 2, 3, 4].flatMap((k) => [object("mesg", `문자 받은 말풍선 ${k}`), object("mesg", `문자 보낸 말풍선 ${k}`)]));
+      const slotsAtTap = await Promise.all([1, 2, 3, 4].map((k) => read(`문자 칸 ${k}`)));
+      const visibleK = [1, 2, 3, 4].find((k) => shown[(k - 1) * 2][0] || shown[(k - 1) * 2 + 1][0]);
+      let picked = null, shownText = null;
+      if (visibleK) {
+        const side = shown[(visibleK - 1) * 2][0] ? "받은" : "보낸";
+        shownText = shown[(visibleK - 1) * 2 + (side === "받은" ? 0 : 1)][1];
+        await burst([click("mesg", `문자 ${side} 말풍선 ${visibleK}`)]);
+        await tick(3);
+        picked = Number(await read("문자 표시 행"));
+      }
+      const selected = String(await read("문자 선택 모드"));
+      const bodyPicked = picked ? (await rows("문자 본문"))[picked - 1] : null;
+      // Leave the conversation as found: cancel selection, back to the list.
+      await write("문자 선택 모드", 0);
+      await burst([click("mesg", "문자 닫기 버튼")]);
+      await waitValue("문자 화면", "목록", 8000).catch(() => {});
+      const ok = gaps === 0 && firstSettled >= 0 && firstSettled <= 6 && visibleK && selected === "1" && bodyPicked === String(shownText).trim();
+      record("U1 Bubble slots stay filled and follow paging within a few ticks", ok,
+        `unsettledTicksWhileIdle=${gaps}/90 ticksToFollowPaging=${firstSettled} rowAtTap=${rowAtTap} slotsAtTap=${slotsAtTap.join(",")} tappedSlot=${visibleK} selected=${selected} selectionMatchesShownText=${bodyPicked === String(shownText).trim()}`);
+    });
+  }
+
   const fs = async () => {
     const [p, k, c] = await Promise.all(["셸 FS 경로", "셸 FS 종류", "셸 FS 내용"].map(rows));
     return { p, k, c, aligned: p.length === k.length && p.length === c.length };

@@ -45,7 +45,10 @@ def apply(ctx):
     for name, value in ((SCREEN, ""), (SELECT, 0)):
         ctx.add_variable("디버그 모드", name, value)
     slots = [f"문자 칸 {k}" for k in range(1, SLOTS + 1)]
-    for name in slots + ["문자 칸 탐색", "문자 칸 남은 수", "문자 미리보기 1 탐색", "문자 미리보기 2 탐색"]:
+    # Row each bubble slot last drew (0 = none): a tap selects what the person saw, even when
+    # the slot has moved on and the bubble's own 0.1 s redraw has not caught up yet.
+    drawn = [f"문자 칸 {k} 표시 행" for k in range(1, SLOTS + 1)]
+    for name in slots + drawn + ["문자 칸 탐색", "문자 칸 남은 수", "문자 미리보기 1 탐색", "문자 미리보기 2 탐색"]:
         ctx.add_variable("디버그 모드", name, 0)
     screen = Screen(ctx, SCENE, SCREEN, "문자 화면 갱신")
     compose = ctx.add_message("문자 작성 요청")
@@ -165,29 +168,41 @@ def apply(ctx):
     b.click(SCENE, "문자 선택 취소", b.set(SELECT, 0),
             b.block("message_cast", ctx.message_id("문자 대화 열기"), None))
     b.receive(SCENE, HOST, "문자 대화 닫기", b.set(SELECT, 0))
-    b.click(SCENE, "문자 삭제 버튼", b.set(SELECT, 0))
+    # Delete is the only mutation that shifts rows: forget the drawn rows before it starts.
+    b.click(SCENE, "문자 삭제 버튼", b.set(SELECT, 0), *[b.set(name, 0) for name in drawn])
     for k in range(1, SLOTS + 1):
         for side in ("받은", "보낸"):
             b.click(SCENE, f"문자 {side} 말풍선 {k}", b.guard(
-                b.both(b.both(b.state(MUTATION, ""), b.state(BUSY, "")), in_bounds(slots[k - 1])),
-                b.set(ROW, b.get(slots[k - 1])), b.set(SELECT, 1)))
+                b.both(b.both(b.state(MUTATION, ""), b.state(BUSY, "")), in_bounds(drawn[k - 1])),
+                b.set(ROW, b.get(drawn[k - 1])), b.set(SELECT, 1)))
 
     # Slots: the anchor row and up to three earlier rows of the same conversation.
     def owned(name):
         return b.compare(b.item(OWNERS, b.get(name)), "EQUAL", b.get(PEER))
 
     cursor, left = "문자 칸 탐색", "문자 칸 남은 수"
-    fill = [*[b.set(name, 0) for name in slots],
-            b.guard(b.both(b.state(MUTATION, ""), in_bounds(ROW)), b.guard(owned(ROW),
+    # Entry runs one loop iteration per tick, so the scan walks back only until the slots are
+    # full and writes each slot once (no reset to 0 first, which made bubbles blink and ignore
+    # taps). Rows are indexed only in the body, where 1 ≤ cursor < 표시 행 holds.
+    def clear():
+        return [b.set(name, 0) for name in slots]
+    def searching():
+        return b.both(b.compare(b.get(left), "GREATER", 0), b.compare(b.get(cursor), "GREATER", 0))
+    def step():
+        return b.guard(searching(), b.guard(owned(cursor),
+                *[b.guard(b.state(left, k), b.set(slots[k - 1], b.get(cursor))) for k in range(1, SLOTS)],
+                b.change(left, -1)),
+            b.change(cursor, -1))
+    # Unrolled: one conversation's slots settle in the tick the anchor moves.
+    walk = b.block("repeat_while_true", searching(), "while", None, bodies=([step() for _ in range(SLOTS)],))
+    fill = [b.choose(b.both(b.state(MUTATION, ""), in_bounds(ROW)), [b.choose(owned(ROW), [
                 b.set(slots[-1], b.get(ROW)), b.set(cursor, b.calc(b.get(ROW), "MINUS", 1)), b.set(left, SLOTS - 1),
-                b.block("repeat_basic", b.get(ROW), None, bodies=([
-                    b.guard(b.both(b.compare(b.get(left), "GREATER", 0), in_bounds(cursor)), b.guard(owned(cursor),
-                        *[b.guard(b.state(left, k), b.set(slots[k - 1], b.get(cursor))) for k in range(1, SLOTS)],
-                        b.change(left, -1))),
-                    b.change(cursor, -1)],))))]
+                walk,
+                *[b.guard(b.compare(b.get(left), "GREATER", k - 1), b.set(slots[k - 1], 0)) for k in range(1, SLOTS)]],
+                clear())], clear())]
+    # Every tick (no wait): the slots follow 표시 행 at once; bubbles redraw on their own loops.
     b.start(SCENE, "문자 받은 말풍선 1", b.block("repeat_inf", None, None, bodies=([
-        b.guard(b.compare(b.get(SCREEN), "NOT_EQUAL", "목록"), *fill),
-        b.block("wait_second", b.block("number", "0.1"), None)],)))
+        b.guard(b.compare(b.get(SCREEN), "NOT_EQUAL", "목록"), *fill)],)))
 
     for k in range(1, SLOTS + 1):
         slot = slots[k - 1]
@@ -212,9 +227,9 @@ def apply(ctx):
                                              [place(b.length(body()))]),
                                     b.choose(selected, [b.block("text_change_font_color", b.text(RED if not mine else "#ff8a8a"), None)],
                                              [b.block("text_change_font_color", b.text("#ffffff" if mine else NAVY), None)]),
-                                    b.block("show", None)],
+                                    b.block("show", None), b.set(drawn[k - 1], b.get(slot))],
                                    [b.block("hide", None)])],
-                         [b.block("hide", None)]),
+                         [b.block("hide", None), b.set(drawn[k - 1], 0)]),
                 b.block("wait_second", b.block("number", "0.1"), None)],)))
 
     # List: last message preview and unread badge per contact.
@@ -227,8 +242,11 @@ def apply(ctx):
             b.block("repeat_basic", b.size(IDS), None, bodies=([
                 b.guard(in_bounds(scan), b.choose(found, [b.set(scan, b.calc(0, "MINUS", b.get(scan)))],
                                                   [b.change(scan, -1)]))],)),
+            # The scan spans one tick per row: a delete (or arrival trim) can shrink the list
+            # meanwhile, so the found row is read only while it is still in range.
             b.choose(b.compare(b.get(scan), "LESS", 0),
-                     [b.set(scan, b.calc(0, "MINUS", b.get(scan))), short(lambda: b.item(BODIES, b.get(scan)))],
+                     [b.set(scan, b.calc(0, "MINUS", b.get(scan))),
+                      b.guard(in_bounds(scan), short(lambda: b.item(BODIES, b.get(scan))))],
                      [b.write("대화가 없어요")]))))
         unread = f"문자 상대 {index} 미확인"
         b.display(SCENE, f"문자 배지 {index}", b.choose(
