@@ -143,3 +143,10 @@ typo keys and corrupted the synthetic answer `42`. With the patch applied
 to UT3 3, the numeric probes pass, including the leading zeroes of `007`.
 The built experiment has SHA-256
 `631a226f233d398b93e016f5446575c6e7453d9fac5e4c62d32f0cb7d20ef3be`.
+
+The synthetic symbol fallback completed on both the frozen and patched
+UT3 3 archives with `HGAI_SOFTWARE_CANVAS=1`. The stock runs returned to
+the next prompt in 149.027 s and 151.939 s, respectively. In each archive
+the complete stock answer matched the scoped-scheduler answer. The two
+scoped answers also matched in a separate private comparison. The timings
+cover one synthetic input and one stock run per archive.
