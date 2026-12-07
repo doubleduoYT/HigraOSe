@@ -16,3 +16,5 @@
 2026-12-07 — Codex added individual shell edge case selection for the frozen UT3 3 runtime check ([Issue #44](https://github.com/doubleduoYT/HigraOSe/issues/44)). Each selected case starts a fresh Chromium renderer and uses the existing assertions. The pinned UT3 3 pipeline output and optimized-Python delivery verification reproduced. Official Entry Offline and physical input checks remain with the UT3 user test.
 
 The [shell runner draft PR #48](https://github.com/doubleduoYT/HigraOSe/pull/48) passed K8 through K11 in separate EntryJS 4.0.22 sessions, with zero Entry errors. K11 confirms the existing loss of the unfinished keyboard line in all five rounds, and the mobile command and subsequent keyboard commands completed.
+
+2026-12-07 — Codex added the opt-in draft restoration patch for [Issue #44](https://github.com/doubleduoYT/HigraOSe/issues/44). The experiment is stacked on the separate shell runner and uses the frozen UT3 3 archive. The derived archive has SHA-256 `aa251adf179a0a99d40bd3831963bd88fb95d7f2b1f8f222eebddeb3d18bbaa6`. The default pipeline is unchanged. Physical mobile input and official Entry Offline are pending.

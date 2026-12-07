@@ -9,8 +9,8 @@ import { pathToFileURL } from "node:url";
 const [upstream, playwright, chromiumPath, root] = process.argv.slice(2);
 if (!root) throw new Error("usage: node entryjs-edge.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
 const shellCase = process.env.EDGE_SHELL_CASE;
-if (shellCase !== undefined && !/^K(?:[0-9]|1[01])$/.test(shellCase)) {
-  throw new Error("EDGE_SHELL_CASE must be K0 through K11");
+if (shellCase !== undefined && !/^K(?:[0-9]|1[012])$/.test(shellCase)) {
+  throw new Error("EDGE_SHELL_CASE must be K0 through K12");
 }
 const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
 const { serveProject } = await local(upstream, "packages/player/index.ts");
@@ -1324,6 +1324,7 @@ try {
           // reported as partialKept); the mobile command and keys typed after Enter must still run.
           const label11 = "K11 Keyboard Enter and mobile submit in the same tick, five offsets: no deadlock, mobile and later keyboard commands run";
           if (await runShellCase(label11)) try {
+            const preserveDraft = process.env.EDGE_EXPECT_SHELL_DRAFT === "1";
             const errors0 = runtimeErrors.length;
             await visitShell(); await idle(); await resetAll();
             const runs = [];
@@ -1342,10 +1343,40 @@ try {
               runs.push({ live, m: has(d, `kelm${i}`), x: i % 2 ? null : has(d, `kelx${i}`), partial: has(d, `kelk${i}`) });
             }
             const st = await state(), cp = await cmdProbe(), op = await probe();
-            const ok = runs.every((r) => r.live && r.m && r.x !== false) && free(st) && cp.double === 0 && op.double === 0
+            const ok = runs.every((r) => r.live && r.m && r.x !== false && (!preserveDraft || r.partial))
+              && free(st) && cp.double === 0 && op.double === 0
               && runtimeErrors.length === errors0;
             record(label11, ok, `partialKept=${runs.filter((r) => r.partial).length}/5 runs=${JSON.stringify(runs)} state=${JSON.stringify(st)} cmdAcquires=${cp.acquires} cmdDouble=${cp.double} printDouble=${op.double}`);
           } catch (error) { record(label11, false, `exception ${String(error).slice(0, 160)}`); }
+          const label12 = "K12 Restore the draft visually, keep it editable and preserve it on an empty mobile answer";
+          if (shellCase === "K12" && await runShellCase(label12)) try {
+            await visitShell(); await idle(); await resetAll();
+            const draft = "mkdir kdrafp";
+            await keys(draft);
+            await waitValue("셸 입력줄", draft);
+            await tap(); await waitBox(); await answer("");
+            // An empty answer reopens Entry's modal while retaining the input gate.
+            await waitBox();
+            const emptyKept = String(await read("셸 입력줄")) === draft &&
+              String(await read("셸 모바일 입력 열림")) === "1";
+            await answer("mkdir kdraftm");
+            await waitValue("셸 모바일 입력 열림", "");
+            const shown = String(await read("셸 화면 문자열")).endsWith("$ " + draft);
+            const restored = String(await read("셸 입력줄")) === draft;
+            if (!emptyKept || !shown || !restored) {
+              record(label12, false, `emptyKept=${emptyKept} shown=${shown} restored=${restored}`);
+            } else {
+              await page.keyboard.press("Backspace");
+              await waitValue("셸 입력줄", draft.slice(0, -1));
+              await keys("t\n");
+              const live = await idle();
+              const paths = await dirs(), st = await state();
+              const correct = has(paths, "kdraftm") && has(paths, "kdraft") && !has(paths, "kdrafp");
+              const cleared = String(await read("셸 보관 입력줄")) === "";
+              record(label12, live && correct && free(st) && cleared,
+                `emptyKept=${emptyKept} shown=${shown} restored=${restored} live=${live} correct=${correct} cleared=${cleared}`);
+            }
+          } catch (error) { record(label12, false, `exception ${String(error).slice(0, 160)}`); }
         } finally { await page.evaluate(() => { Entry.Utils.getDeviceType = window.__device; }); }
       }
     }

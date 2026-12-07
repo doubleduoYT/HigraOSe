@@ -183,3 +183,21 @@ for case_id in K8 K9 K10 K11; do
     /private/unpacked-candidate || exit 1
 done
 ```
+
+## 미완성 셸 입력줄 실험 (#44)
+
+고정 UT3 3차의 `08-ui.ent`에서 별도 후보를 만든다. 입력줄 보관 패치는
+정규 빌드에 포함되지 않는다.
+
+```sh
+python -O tools/ent_patch.py --patch-dir patches/experimental/shell apply \
+  /private/08-ui.ent /private/ut3-shell-draft.ent
+python tools/ent_package.py unpack /private/ut3-shell-draft.ent /private/shell-draft
+```
+
+`EDGE_SHELL_CASE=K11 EDGE_EXPECT_SHELL_DRAFT=1`은 모바일 제출과 동시에
+Enter가 들어왔을 때 보관된 키보드 명령도 실행됐는지 검사한다.
+`EDGE_SHELL_CASE=K12`는 빈 답에서 입력창이 다시 열리고, 유효한 모바일
+명령을 실행한 뒤 프롬프트에 돌아온 초안이 Backspace로 편집되는지 검사한다.
+위 사례별 명령의 실행 환경과 인자를 그대로 사용하고, 마지막 인자를
+실험 후보를 풀어 둔 경로로 바꾼다.
