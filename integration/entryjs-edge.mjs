@@ -1329,8 +1329,10 @@ try {
             const runs = [];
             for (let i = 0; i < 5; i += 1) {
               await idle();
-              await keys(`mkdir kelk${i}`);                     // partial keyboard line, not yet entered
-              await ticks(4);
+              const partial = `mkdir kelk${i}`;
+              await keys(partial);
+              // Verify the queue has delivered the partial line before testing its disposition.
+              await waitValue("셸 입력줄", partial);
               await tap(); await waitBox();
               // Same JavaScript task: mobile answer completes and Enter (+ more keys) arrive together.
               await page.evaluate(`(() => { Entry.stage.inputField.value("mkdir kelm${i}"); Entry.dispatchEvent("canvasInputComplete");
