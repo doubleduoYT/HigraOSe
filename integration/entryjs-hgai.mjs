@@ -31,7 +31,10 @@ try {
 
   server = await serveProject({ project, assets, assetDirs: [], name: "hgai-runtime",
     cwd: upstream, port: 0, reload: false });
-  browser = await chromium.launch({ executablePath: chromiumPath });
+  const args = process.env.HGAI_SOFTWARE_CANVAS === "1"
+    ? ["--disable-gpu", "--disable-accelerated-2d-canvas"]
+    : [];
+  browser = await chromium.launch({ executablePath: chromiumPath, args });
   const page = await browser.newPage();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
@@ -257,7 +260,7 @@ try {
   const only = process.env.HGAI_ONLY;
   async function check(name, run, comparison = false) {
     if (comparison !== compareSchedulers || (only && !name.includes(only)) ||
-        (!only && name.startsWith("scheduler reverse-order"))) return;
+        (!only && (name.startsWith("scheduler reverse-order") || name.startsWith("numeric text")))) return;
     console.log("RUN " + name);
     try {
       await run();
@@ -342,6 +345,26 @@ try {
   await check("route RAG keyword", () =>
     routeFixture(["RAG 핵심 용어", "RAG 답변 인덱스"], "qvragprobe", () =>
       expectRoute("qvragprobe 확인", answer, 6, "[HGAI/R] ", midpointSearchNumber), 0));
+
+  await check("numeric text answer preserves digits", async () => {
+    for (const digits of ["42", "007"]) {
+      await fixture(question, digits, () => expectRoute(question, digits, 1, "[HGAI] ", midpointSearchNumber));
+    }
+  });
+
+  await check("numeric text exact key uses lexical partition", async () => {
+    const input = "314159";
+    await withEdits(originalKeys(1).map((id, i) => ({
+      id, offset: midpoint, values: [i ? answer : input],
+    })), () => expectRoute(input, answer, 1, "[HGAI] ", midpoint + 1));
+  });
+
+  await check("numeric text typo keys use lexical partition and deletion", async () => {
+    for (const [key, input] of [["627", "x627"], ["1234", "12x34"]]) {
+      await routeFixture(["오타 키 1", "오타 인덱스 1"], key, () =>
+        expectRoute(input, answer, 5, "[HGAI/~] ", midpointSearchNumber));
+    }
+  });
 
   await check("sorted synthetic exact lookup across partition boundaries", async () => {
     const partitions = [4800, 4800, 1096].map((count, chunk) => {
