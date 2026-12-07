@@ -169,7 +169,7 @@ try {
   const play = message("음악 재생");
   const pause = message("음악 일시정지");
 
-  const only = process.env.EDGE_ONLY ?? "PMVBAK";
+  const only = process.env.EDGE_ONLY ?? "PMVBAKG";
   // ---------- Phone ----------
   async function phoneCase(name, body) {
     if (!only.includes("P")) return;
@@ -907,6 +907,180 @@ try {
     return { p, k, c, aligned: p.length === k.length && p.length === c.length };
   };
   // ---------- VFS extras ----------
+  // ---------- G: public room (500, Issue #5) ----------
+  // The room list is an Entry real-time list. Its server is not reachable here, so the cases
+  // replace the list's cloudVariable get/append/delete with an in-memory store: this checks the
+  // project's blocks (consent, nickname, filters, cap, paging, cooldown), NOT Entry's server.
+  if (only.includes("G") && has("광장 글")) {
+    const roomId = variable("광장 글");
+    const noStub = Boolean(process.env.EDGE_ROOM_NOSTUB);
+    if (noStub) await page.evaluate(() => { window.__room = { rows: [], ops: [] }; });
+    else await page.evaluate((roomId) => {
+      const cv = Entry.variableContainer.getList(roomId).cloudVariable;
+      const mine = (info) => info && info.id === roomId;
+      const store = window.__room = { rows: [], ops: [] };
+      const orig = { get: cv.get.bind(cv), append: cv.append && cv.append.bind(cv), del: cv.delete && cv.delete.bind(cv) };
+      cv.get = (info) => (mine(info) ? { array: store.rows } : orig.get(info));
+      cv.append = async (info, value) => {
+        if (!mine(info)) return orig.append(info, value);
+        store.ops.push("append"); store.rows.push({ data: value });
+      };
+      cv.delete = async (info, index) => {
+        if (!mine(info)) return orig.del(info, index);
+        store.ops.push("delete"); store.rows.splice(index, 1);
+      };
+    }, roomId);
+    const room = () => page.evaluate(() => window.__room.rows.map((r) => String(r.data)));
+    const ops = () => page.evaluate(() => window.__room.ops.length);
+    const seed = (list) => page.evaluate((list) => { window.__room.rows.splice(0, window.__room.rows.length, ...list.map((data) => ({ data }))); }, list);
+    const asked = () => page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden, null, { timeout: 8000 });
+    const answer = async (text) => { await asked();
+      await page.evaluate((text) => { Entry.stage.inputField.value(text); Entry.dispatchEvent("canvasInputComplete"); }, text); };
+    const lines = () => page.evaluate((ids) => ids.map((id) => Entry.container.getObject(id).entity.getText().trim()),
+      [1, 2, 3, 4, 5].map((k) => object("mesg", `광장 줄 ${k}`)));
+    async function roomCase(name, body, kind = "normative") {
+      await scene("mesg");
+      await waitValue("문자 갱신 중", "");
+      try { await body((ok, detail) => record(name, ok, detail, kind)); }
+      catch (error) { record(name, false, `exception ${String(error).slice(0, 160)}`, kind); }
+    }
+    // Each case re-enters mesg (scene start closes the room); agreement lasts the run.
+    const enter = async () => {
+      await burst([click("mesg", "광장 행")]);
+      await waitValue("문자 화면", "광장");
+      await page.waitForTimeout(300);
+    };
+    const post = async (text) => {
+      await waitValue("광장 입력 열림", "", 8000);
+      await burst([click("mesg", "광장 입력창")]);
+      await waitValue("광장 입력 열림", "1");
+      await answer(text);
+      await page.waitForTimeout(300);
+    };
+
+    if (noStub) {
+      // G0 (info): no server and no stub, as a local player sees it. What does a post do?
+      await roomCase("G0 Posting without a real-time server (no stub)", async (done) => {
+        await burst([click("mesg", "광장 행")]); await waitValue("문자 화면", "광장 안내");
+        await burst([click("mesg", "광장 동의 버튼")]); await waitValue("광장 입력 열림", "1");
+        await answer("테스트닉"); await waitValue("광장 입력 열림", "");
+        const errors0 = runtimeErrors.length;
+        await burst([click("mesg", "광장 입력창")]); await waitValue("광장 입력 열림", "1");
+        await answer("오프라인 글");
+        await page.waitForTimeout(5000);
+        const local = await page.evaluate((id) => { const l = Entry.variableContainer.getList(id);
+          return [l.array_ ? l.array_.length : -1, l.getArray().length]; }, roomId);
+        done(true, `asking=${await read("광장 입력 열림")} localRows=${local[0]} getArray=${local[1]} runtimeErrors=${runtimeErrors.length - errors0} engine=${await page.evaluate(() => Entry.engine.state)}`);
+      }, "info");
+    }
+    if (!noStub) await roomCase("G1 The room asks for consent first and writes nothing before it", async (done) => {
+      await burst([click("mesg", "광장 행")]);
+      await waitValue("문자 화면", "광장 안내");
+      await page.waitForTimeout(300);
+      const visible = await page.evaluate((id) => Entry.container.getObject(id).entity.getVisible(), object("mesg", "광장 안내문"));
+      await burst([click("mesg", "광장 취소 버튼")]);
+      await waitValue("문자 화면", "목록");
+      done(visible && (await ops()) === 0 && String(await read("광장 동의")) === "0",
+        `warningShown=${visible} writes=${await ops()} agreed=${await read("광장 동의")}`);
+    });
+
+    if (!noStub) await roomCase("G2 Nickname: 2-10 characters, cancel keeps the room closed", async (done) => {
+      const tries = [];
+      for (const nick of ["a", "/취소", "열한글자닉네임입니다요", "테스트닉"]) {
+        await burst([click("mesg", "광장 행")]);
+        await waitValue("문자 화면", "광장 안내");
+        await burst([click("mesg", "광장 동의 버튼")]);
+        await waitValue("광장 입력 열림", "1");
+        await answer(nick); await waitValue("광장 입력 열림", ""); await page.waitForTimeout(300);
+        tries.push(`${String(await read("광장 동의"))}:${await read("문자 화면")}`);
+        if (String(await read("광장 동의")) !== "1") { await burst([click("mesg", "광장 취소 버튼")]); await waitValue("문자 화면", "목록"); }
+      }
+      done(tries.join(",") === "0:광장 안내,0:광장 안내,0:광장 안내,1:광장" && String(await read("광장 닉네임")) === "테스트닉"
+        && (await ops()) === 0, `agreed:screen per try=${tries.join(",")} writes=${await ops()}`);
+    });
+
+    if (!noStub) await roomCase("G3 A post stores one row 'HH:MM nickname: text', no account name", async (done) => {
+      await enter();
+      await post("안녕 광장");
+      const rows = await room();
+      const ok = rows.length === 1 && /^\d{1,2}:\d{2} 테스트닉: 안녕 광장$/.test(rows[0]);
+      const accountBlocks = project.objects.filter((o) => o.scene === sceneId("mesg"))
+        .reduce((n, o) => n + String(o.script).split('"get_nickname"').length - 1, 0);
+      done(ok && accountBlocks === 0, `rows=${rows.length} shape=${ok} get_nickname blocks in mesg=${accountBlocks}`);
+    });
+
+    if (!noStub) await roomCase("G4 Refused: phone numbers, e-mail, links, over 40 characters; 0 and /취소 cancel", async (done) => {
+      await enter();
+      const results = [];
+      for (const text of ["010 1234 5678", "a@b.c", "http 링크", "www 링크", "가".repeat(41), "0", "/취소"]) {
+        const before = (await room()).length;
+        await post(text);
+        await waitValue("광장 입력 열림", "", 8000);
+        results.push(`${(await room()).length - before}/${String(await read("광장 상태")).slice(0, 6) || "-"}`);
+      }
+      done(results.every((r) => r.startsWith("0/")) && results.slice(0, 4).every((r) => r.includes("연락처"))
+        && results[4].includes("40자") && results.slice(5).every((r) => r === "0/-"), `added/status=${results.join(",")}`);
+    });
+
+    if (!noStub) await roomCase("G5 One post per 3 seconds", async (done) => {
+      await enter();
+      const before = (await room()).length;
+      await post("첫 글");
+      await burst([click("mesg", "광장 입력창")]);           // during the cooldown
+      await page.waitForTimeout(500);
+      const cooling = String(await read("광장 입력 열림"));
+      const opened = await page.evaluate(() => Boolean(Entry.stage.inputField && !Entry.stage.inputField._isHidden));
+      const during = (await room()).length - before;
+      await waitValue("광장 입력 열림", "", 8000);
+      done(during === 1 && cooling === "1" && !opened, `addedDuringCooldown=${during} lockedDuringCooldown=${cooling === "1"} inputOpened=${opened}`);
+    });
+
+    if (!noStub) await roomCase("G6 The list keeps the newest 50 rows", async (done) => {
+      await enter();
+      await seed(Array.from({ length: 50 }, (_, i) => `x${i + 1}`));
+      await post("오십한번째");
+      await waitValue("광장 입력 열림", "", 8000);
+      const rows = await room();
+      done(rows.length === 50 && rows[0] === "x2" && rows.at(-1).endsWith("테스트닉: 오십한번째"),
+        `rows=${rows.length} first=${rows[0]} lastIsNew=${rows.at(-1).endsWith("오십한번째")}`);
+    });
+
+    if (!noStub) await roomCase("G7 Lines follow the newest row; paging shows full pages", async (done) => {
+      await enter();
+      await seed(Array.from({ length: 12 }, (_, i) => `r${i + 1}`));
+      await page.waitForTimeout(500);
+      const follow = (await lines()).join(",");
+      await page.evaluate(() => window.__room.rows.push({ data: "r13" }));
+      await page.waitForTimeout(500);
+      const arrived = (await lines()).join(",");
+      await burst([click("mesg", "광장 위 버튼")]); await page.waitForTimeout(500);
+      const up1 = (await lines()).join(",");
+      await burst([click("mesg", "광장 위 버튼")]); await page.waitForTimeout(500);
+      const up2 = (await lines()).join(",");
+      await burst([click("mesg", "광장 아래 버튼")]); await page.waitForTimeout(300);
+      await burst([click("mesg", "광장 아래 버튼")]); await page.waitForTimeout(500);
+      const back = (await lines()).join(",");
+      done(follow === "r8,r9,r10,r11,r12" && arrived === "r9,r10,r11,r12,r13" && up1 === "r4,r5,r6,r7,r8"
+        && up2 === "r1,r2,r3,r4,r5" && back === "r9,r10,r11,r12,r13",
+        `follow=${follow} arrived=${arrived} up1=${up1} up2=${up2} back=${back}`);
+    });
+
+    if (!noStub) await roomCase("G8 Leaving: list preview, scene re-entry starts on the list, agreement lasts the run", async (done) => {
+      await burst([click("mesg", "광장 닫기 버튼")]);
+      await waitValue("문자 화면", "목록");
+      await page.waitForTimeout(400);
+      const preview = await page.evaluate((id) => Entry.container.getObject(id).entity.getText().trim(), object("mesg", "광장 미리보기"));
+      await scene("lock"); await page.waitForTimeout(300); await scene("mesg");
+      await waitValue("문자 화면", "목록");
+      const reopened = [await read("광장 열림"), await read("광장 동의"), await read("광장 닉네임")].map(String).join("/");
+      await burst([click("mesg", "광장 행")]);
+      await waitValue("문자 화면", "광장");
+      await burst([click("mesg", "광장 닫기 버튼")]);
+      await waitValue("문자 화면", "목록");
+      done(preview === "r13" && reopened === "0/1/테스트닉", `preview=${preview} open/agreed/nick after re-entry=${reopened}`);
+    });
+  }
+
   if (only.includes("V")) {
   async function command(line) {
     await page.evaluate(({ id, line, signal, done }) => {

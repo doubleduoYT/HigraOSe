@@ -257,6 +257,23 @@ class Context:
                          "detail": f"{name} ({len(items)})"})
         return v
 
+    def add_realtime_list(self, template_name: str, name: str) -> dict:
+        """Empty Entry real-time list (shared with every viewer once the project is shared).
+
+        Only for a reviewed, opt-in feature: the verifier accepts it under its own flag.
+        Encoding as Entry saves one: isRealTime true, isCloud false, no rows."""
+        self.expect(not any(v["name"] == name for v in self.project["variables"]), f"리스트 '{name}' 이미 있음")
+        tpl = self.variable(template_name)
+        self.expect(tpl.get("variableType") == "list" and not tpl.get("isCloud") and not tpl.get("isRealTime")
+                    and not tpl.get("object"), f"템플릿 리스트 '{template_name}' 종류가 맞지 않음")
+        v = copy.deepcopy(tpl)
+        v.update(id=self.new_id(), name=name, array=[], visible=False, isCloud=False, isRealTime=True)
+        idx = self.project["variables"].index(tpl)
+        self.project["variables"].insert(idx + 1, v)
+        self.log.append({"patch": self.patch_id, "where": "variables", "action": "add_realtime_list",
+                         "block": v["id"], "detail": name})
+        return v
+
     def add_message(self, name: str) -> str:
         msgs = self.project.setdefault("messages", [])
         self.expect(not any(m["name"] == name for m in msgs), f"신호 '{name}' 이미 있음")

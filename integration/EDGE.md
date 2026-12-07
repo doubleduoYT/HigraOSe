@@ -127,3 +127,22 @@ Fix (`350`, `360`): 이전/다음 stop at the nearest row; open/delete set 표�
 resets and settles in one tick; each bubble records the row it drew (`문자 받은/보낸 말풍선 k 행`) and a tap
 selects it; drawn rows follow the trim; 표시 행 no longer jumps to the newest row while a message is
 selected. U2 needs the drawn-row variables, so it is skipped on earlier candidates.
+
+## G — public room (500, Issue #5; `09-room` only)
+
+The room list is an Entry real-time list. Its server is not reachable locally, so G1–G8 replace the
+list's `cloudVariable` get/append/delete with an in-memory store. They check the project's blocks,
+**not** Entry's server, sync, login or latency. `EDGE_ROOM_NOSTUB=1` runs G0 instead (info): a post with
+no server and no stub.
+
+| Case | Checks |
+|---|---|
+| G0 (info) | no server: the post lands in the local list, no runtime error |
+| G1 | the room opens on the warning; 취소 returns; nothing written |
+| G2 | nickname 2–10 characters; "a", "/취소", 11 characters refused; agreement only after a valid nickname |
+| G3 | one row `HH:MM 닉네임: 본문`; no `get_nickname` block in mesg |
+| G4 | 7+ digits, `@`, `http`, `www` and over 40 characters refused with a reason; `0` and `/취소` cancel |
+| G5 | a second post inside 3 seconds does not open the input |
+| G6 | 51st row trims the oldest; 50 kept |
+| G7 | lines follow new rows; ▲▲ shows full pages; ▼▼ returns to the newest |
+| G8 | 목록 preview; scene re-entry starts on the list; agreement and nickname last the run |

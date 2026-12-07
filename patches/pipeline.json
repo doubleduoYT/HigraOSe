@@ -123,6 +123,21 @@
         "messages"
       ],
       "pictures": "assets/comm-ui/manifest.json"
+    },
+    {
+      "name": "room",
+      "issues": [
+        5
+      ],
+      "patches": [
+        "public-room"
+      ],
+      "requires": [
+        "communications",
+        "phone",
+        "messages",
+        "ui"
+      ]
     }
   ],
   "ringtone": {

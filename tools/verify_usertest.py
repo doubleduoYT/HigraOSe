@@ -125,6 +125,21 @@ COMM_UI_SCALARS = {
 }
 COMM_UI_MANIFEST = "assets/comm-ui/manifest.json"
 
+# Opt-in public room (500, Issue #5): the only shared storage a candidate may hold, empty.
+PUBLIC_ROOM_LIST = "광장 글"
+PUBLIC_ROOM_SCALARS = {
+    "광장 열림": 0,
+    "광장 동의": 0,
+    "광장 닉네임": "",
+    "광장 페이지": 0,
+    "광장 끝 행": 0,
+    "광장 입력": "",
+    "광장 상태": "",
+    "광장 입력 열림": "",
+    "광장 분": 0,
+    **{f"광장 줄 {k} 행": 0 for k in range(1, 6)},
+}
+
 
 def comm_ui_members():
     """Archive members the UI stage adds: each picture's image and thumbnail, with SHA-256."""
@@ -142,16 +157,21 @@ def comm_ui_members():
 
 
 def check_session_state(project, catalog, *, phase3=False, followup=False, shell_lock=False,
-                        key_queue=False, comm_ui=False):
+                        key_queue=False, comm_ui=False, public_room=False):
     """Reject dirty exports, shared storage and unreviewed app state.
+
+    With public_room, exactly one empty real-time list (광장 글) is the accepted exception.
 
     Each later scope implies the earlier ones (shell_lock -> followup -> phase3).
     Diagnostics contain only fixed schema descriptions, not stored values.
     """
+    comm_ui = comm_ui or public_room
     shell_lock = shell_lock or key_queue or comm_ui
     followup = followup or shell_lock
     phase3 = phase3 or followup
     lists = initial_lists(catalog)
+    if public_room:
+        lists[PUBLIC_ROOM_LIST] = []
     if key_queue:
         lists.update(KEY_QUEUE_LISTS)
     scalars = dict(INITIAL_SCALARS)
@@ -171,12 +191,21 @@ def check_session_state(project, catalog, *, phase3=False, followup=False, shell
         scalars.update(KEY_QUEUE_SCALARS)
     if comm_ui:
         scalars.update(COMM_UI_SCALARS)
+    if public_room:
+        scalars.update(PUBLIC_ROOM_SCALARS)
     known = set(scalars) | set(lists)
     records = {}
     for item in project["variables"]:
-        require(not item.get("isCloud") and not item.get("isRealTime"),
-                "candidate contains shared storage")
         name = item.get("name", "")
+        shared = bool(item.get("isCloud") or item.get("isRealTime"))
+        require(not shared or (public_room and name == PUBLIC_ROOM_LIST and not item.get("isCloud")
+                               and item.get("isRealTime") is True and item.get("variableType") == "list"
+                               and item.get("array") == [] and not item.get("object")),
+                "candidate contains shared storage")
+        require(not (public_room and name == PUBLIC_ROOM_LIST) or shared,
+                "public room list is not a real-time list")
+        if name.startswith("광장 "):
+            require(name in known, "unreviewed public room state")
         if name.startswith(("전화 ", "문자 ", "통신 ")):
             require(name in known, "unreviewed communication state")
         if name.startswith(("셸 키", "셸 명령 잠금")):
@@ -229,7 +258,8 @@ def check_fresh_vfs(before, after):
 
 
 def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=False,
-           shell_lock=False, key_queue=False, comm_ui=False):
+           shell_lock=False, key_queue=False, comm_ui=False, public_room=False):
+    comm_ui = comm_ui or public_room
     shell_lock = shell_lock or key_queue or comm_ui
     followup = followup or shell_lock
     phase3 = phase3 or followup
@@ -297,7 +327,7 @@ def verify(baseline, candidate, *, expected_sha256=None, phase3=False, followup=
             "ringtone SHA-256 mismatch")
     catalog = json.loads((ROOT / "patches/_contacts.json").read_text(encoding="utf-8"))
     check_session_state(after, catalog, phase3=phase3, followup=followup, shell_lock=shell_lock,
-                        key_queue=key_queue, comm_ui=comm_ui)
+                        key_queue=key_queue, comm_ui=comm_ui, public_room=public_room)
     if phase3:
         check_fresh_vfs(before, after)
         # Boot scratch list is retained for compatibility, but no session growth
@@ -323,11 +353,13 @@ if __name__ == "__main__":
                         help="Accept the shell key queue scope, #42 (implies --shell-lock)")
     parser.add_argument("--comm-ui", action="store_true",
                         help="Accept the communication UI redesign scope (implies --shell-lock)")
+    parser.add_argument("--public-room", action="store_true",
+                        help="Accept the opt-in public room, one empty real-time list (implies --comm-ui)")
     args = parser.parse_args()
     try:
         verify(args.baseline, args.candidate, expected_sha256=args.expected_sha256, phase3=args.phase3,
                followup=args.followup, shell_lock=args.shell_lock, key_queue=args.key_queue,
-               comm_ui=args.comm_ui)
+               comm_ui=args.comm_ui, public_room=args.public_room)
     except VerificationError as error:
         parser.exit(1, f"error: {error}\n")
     except (OSError, ValueError, KeyError, TypeError, IndexError, ent_privacy.PrivacyError):

@@ -252,6 +252,50 @@ class CleanStateTests(unittest.TestCase):
         with self.assertRaises(verifier.VerificationError):
             verifier.check_session_state(project, CATALOG, comm_ui=True)
 
+    def room_project(self):
+        project = self.phase3_project()
+        for name, value in (*verifier.FOLLOWUP_SCALARS.items(), *verifier.SHELL_LOCK_SCALARS.items(),
+                            *verifier.COMM_UI_SCALARS.items(), *verifier.PUBLIC_ROOM_SCALARS.items()):
+            project["variables"].append({
+                "name": name, "value": value, "variableType": "variable",
+                "isCloud": False, "isRealTime": False,
+            })
+        project["variables"].append({"name": verifier.PUBLIC_ROOM_LIST, "variableType": "list", "array": [],
+                                     "isCloud": False, "isRealTime": True, "object": None})
+        return project
+
+    def test_public_room_scope(self):
+        project = self.room_project()
+        verifier.check_session_state(project, CATALOG, public_room=True)
+        # Without the flag the real-time list is shared storage.
+        with self.assertRaisesRegex(verifier.VerificationError, "shared storage|unreviewed"):
+            verifier.check_session_state(project, CATALOG, comm_ui=True)
+
+    def test_public_room_rejects_rows_and_other_shared_storage(self):
+        for change in ("row", "cloud", "local", "other", "nickname"):
+            with self.subTest(change=change):
+                project = self.room_project()
+                room = record(project, verifier.PUBLIC_ROOM_LIST)
+                if change == "row":
+                    room["array"] = [{"data": "x"}]          # shipped posts
+                elif change == "cloud":
+                    room["isCloud"] = True
+                elif change == "local":
+                    room["isRealTime"] = False
+                elif change == "other":
+                    record(project, "광장 상태")["isRealTime"] = True
+                else:
+                    record(project, "광장 닉네임")["value"] = "x"  # a nickname left in the export
+                with self.assertRaises(verifier.VerificationError):
+                    verifier.check_session_state(project, CATALOG, public_room=True)
+
+    def test_public_room_unknown_state_rejected(self):
+        project = self.room_project()
+        project["variables"].append({"name": "광장 계정", "variableType": "variable", "value": "",
+                                     "isCloud": False, "isRealTime": False})
+        with self.assertRaisesRegex(verifier.VerificationError, "unreviewed public room state"):
+            verifier.check_session_state(project, CATALOG, public_room=True)
+
     def test_comm_ui_members_match_manifest(self):
         members = verifier.comm_ui_members()
         manifest = json.loads((verifier.ROOT / verifier.COMM_UI_MANIFEST).read_text(encoding="utf-8"))
