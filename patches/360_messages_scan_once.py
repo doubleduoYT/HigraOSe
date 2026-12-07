@@ -29,6 +29,8 @@ TITLE = "Message paging stops at the nearest message"
 SCENE = "mesg"
 PEER, ROW, SCAN, BOUND = "문자 선택 상대", "문자 표시 행", "문자 탐색 행", "문자 탐색 기준"
 IDS, OWNERS = "문자 ID", "문자 상대"
+SELECT = "문자 선택 모드"
+DRAWN = [f"문자 {side} 말풍선 {k} 행" for k in range(1, 5) for side in ("받은", "보낸")]
 
 
 def _scans(ctx):
@@ -90,3 +92,46 @@ def apply(ctx):
         parent[index - 2:index + 1] = [start, loop]
         ctx.touch(script, "scan_once", loop["id"], "prev" if backwards else "next")
     ctx.expect(kinds == {"prev": 1, "next": 1, "open": 4}, f"messages-logic scans changed: {kinds}")
+    _arrivals(ctx, b)
+
+
+def _arrivals(ctx, b):
+    """Storing a message (arrival or own send) must not move a tap or a selection to another row.
+
+    320 accept: append → at more than 100 rows delete row 1 and 표시 행 − 1 → for the open
+    conversation 표시 행 = last row. Found in review (Codex, #23): the trim shifts every row, so
+    the rows the bubbles drew (350, 문자 받은/보낸 말풍선 k 행) move down with it; and the jump to the last
+    row also ran in selection mode, so 삭제 after an arrival removed the newest message instead of
+    the selected one. Now the drawn rows follow the trim (row 1 → 0: a tap on it is ignored), and
+    표시 행 jumps only when nothing is selected (a selected row that was trimmed away ends the
+    selection).
+    """
+    from ent_patch import iter_blocks
+
+    row = ctx.variable(ROW)["id"]
+    trims = jumps = 0
+    for script in ctx.scripts:
+        if script.owner.get("scene") != ctx.scene_id(SCENE):
+            continue
+        for thread in script.threads:
+            for block, parent, index in list(iter_blocks(thread)):
+                if block["type"] == "_if" and parent is not None:
+                    body = block["statements"][0]
+                    removes = [x for x in body if x["type"] == "remove_value_from_list"]
+                    if len(removes) == 6 and body[-1]["type"] == "_if" and any(
+                            x["type"] == "change_variable" and x["params"][0] == row
+                            for x in body[-1]["statements"][0]):
+                        body += [b.guard(b.compare(b.get(name), "GREATER", 0), b.change(name, -1))
+                                 for name in DRAWN]
+                        body.append(b.guard(b.both(b.state(SELECT, 1), b.compare(b.get(ROW), "LESS", 1)),
+                                            b.set(SELECT, 0)))
+                        trims += 1
+                        ctx.touch(script, "scan_once", block["id"], "arrival trim")
+                elif (block["type"] == "set_variable" and block["params"][0] == row and parent is not None
+                      and isinstance(block["params"][1], dict)
+                      and block["params"][1]["type"] == "length_of_list"
+                      and index > 0 and parent[index - 1]["type"] == "change_value_list_index"):
+                    parent[index] = b.guard(b.compare(b.get(SELECT), "NOT_EQUAL", 1), block)
+                    jumps += 1
+                    ctx.touch(script, "scan_once", block["id"], "arrival jump")
+    ctx.expect(trims == 2 and jumps == 2, f"messages-logic accept changed: trims={trims} jumps={jumps}")

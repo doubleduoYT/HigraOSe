@@ -45,10 +45,14 @@ def apply(ctx):
     for name, value in ((SCREEN, ""), (SELECT, 0)):
         ctx.add_variable("디버그 모드", name, value)
     slots = [f"문자 칸 {k}" for k in range(1, SLOTS + 1)]
-    # Row each bubble slot last drew (0 = none): a tap selects what the person saw, even when
-    # the slot has moved on and the bubble's own 0.1 s redraw has not caught up yet.
-    drawn = [f"문자 칸 {k} 표시 행" for k in range(1, SLOTS + 1)]
-    for name in slots + drawn + ["문자 칸 탐색", "문자 칸 남은 수", "문자 미리보기 1 탐색", "문자 미리보기 2 탐색"]:
+    # Row each bubble last drew (0 = none): a tap selects what the person saw, even when the
+    # slot has moved on and the bubble's own 0.1 s redraw has not caught up yet. One per bubble:
+    # after paging, the received and the sent bubble of a slot can both be up for a few ticks.
+    # Hiding keeps the value: a tap is handled on the next tick, possibly after the bubble's own
+    # loop hid it, and must still select what was shown. Only delete (cleared below) and the
+    # 100-row trim (360 shifts them) move rows under it.
+    drawn = {(k, side): f"문자 {side} 말풍선 {k} 행" for k in range(1, SLOTS + 1) for side in ("받은", "보낸")}
+    for name in slots + list(drawn.values()) + ["문자 칸 탐색", "문자 칸 남은 수", "문자 미리보기 1 탐색", "문자 미리보기 2 탐색"]:
         ctx.add_variable("디버그 모드", name, 0)
     screen = Screen(ctx, SCENE, SCREEN, "문자 화면 갱신")
     compose = ctx.add_message("문자 작성 요청")
@@ -169,12 +173,12 @@ def apply(ctx):
             b.block("message_cast", ctx.message_id("문자 대화 열기"), None))
     b.receive(SCENE, HOST, "문자 대화 닫기", b.set(SELECT, 0))
     # Delete is the only mutation that shifts rows: forget the drawn rows before it starts.
-    b.click(SCENE, "문자 삭제 버튼", b.set(SELECT, 0), *[b.set(name, 0) for name in drawn])
+    b.click(SCENE, "문자 삭제 버튼", b.set(SELECT, 0), *[b.set(name, 0) for name in drawn.values()])
     for k in range(1, SLOTS + 1):
         for side in ("받은", "보낸"):
             b.click(SCENE, f"문자 {side} 말풍선 {k}", b.guard(
-                b.both(b.both(b.state(MUTATION, ""), b.state(BUSY, "")), in_bounds(drawn[k - 1])),
-                b.set(ROW, b.get(drawn[k - 1])), b.set(SELECT, 1)))
+                b.both(b.both(b.state(MUTATION, ""), b.state(BUSY, "")), in_bounds(drawn[k, side])),
+                b.set(ROW, b.get(drawn[k, side])), b.set(SELECT, 1)))
 
     # Slots: the anchor row and up to three earlier rows of the same conversation.
     def owned(name):
@@ -227,9 +231,9 @@ def apply(ctx):
                                              [place(b.length(body()))]),
                                     b.choose(selected, [b.block("text_change_font_color", b.text(RED if not mine else "#ff8a8a"), None)],
                                              [b.block("text_change_font_color", b.text("#ffffff" if mine else NAVY), None)]),
-                                    b.block("show", None), b.set(drawn[k - 1], b.get(slot))],
+                                    b.block("show", None), b.set(drawn[k, side], b.get(slot))],
                                    [b.block("hide", None)])],
-                         [b.block("hide", None), b.set(drawn[k - 1], 0)]),
+                         [b.block("hide", None)]),
                 b.block("wait_second", b.block("number", "0.1"), None)],)))
 
     # List: last message preview and unread badge per contact.
