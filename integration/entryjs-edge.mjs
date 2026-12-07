@@ -1202,6 +1202,7 @@ try {
       // order and recovery at runtime. Normative only with 440 built in.
       const cmdId = project.variables.find((v) => v.name === "셸 명령 잠금")?.id;
       if (cmdId) {
+        const preserveDraft = process.env.EDGE_EXPECT_SHELL_DRAFT === "1";
         await page.evaluate((id) => {
           const lock = Entry.variableContainer.getVariable(id);
           if (!lock.__probe) {
@@ -1275,10 +1276,16 @@ try {
           const label9 = "K9 Leaving the shell while a mobile command holds the command lock, three times, then both inputs work";
           if (await runShellCase(label9)) try {
             const errors0 = runtimeErrors.length;
-            const atExit = [], afterEntry = [];
+            const atExit = [], afterEntry = [], draftCleared = [];
             for (let i = 0; i < 3; i += 1) {
               await visitShell(); await idle(); await resetAll();
+              const partial = `mkdir kleave${i}`;
+              if (preserveDraft) {
+                await keys(partial);
+                await waitValue("셸 입력줄", partial);
+              }
               await tap(); await waitBox(); await answer("help");
+              if (preserveDraft) await waitValue("셸 보관 입력줄", partial);
               await page.waitForTimeout(60 + 200 * i);           // leave at a different point each time
               atExit.push(`${await read("셸 명령 잠금")}${await read("셸 출력 잠금")}`);
               await scene("home"); await settle(300);
@@ -1287,6 +1294,9 @@ try {
               await waitValue("셸 활성화", 1);
               const st = await state();
               afterEntry.push(`${st.cmd}${st.gate === "" ? "g" : "G"}${st.queue}`);
+              if (preserveDraft) {
+                draftCleared.push(st.line === "" && String(await read("셸 보관 입력줄")) === "");
+              }
             }
             const live1 = await idle();
             await keys("mkdir kninek\n");
@@ -1295,8 +1305,8 @@ try {
             const live3 = await idle();
             const d = await dirs(), st = await state(), cp = await cmdProbe(), op = await probe();
             const ok = live1 && live2 && live3 && has(d, "kninek") && has(d, "kninem") && free(st)
-              && afterEntry.every((x) => x.startsWith("0g0")) && cp.double === 0 && op.double === 0 && runtimeErrors.length === errors0;
-            record(label9, ok, `locksAtExit(cmd,print)=${atExit.join(",")} afterReentry(cmd,gate,queue)=${afterEntry.join(",")} keyboardAfter=${has(d, "kninek")} mobileAfter=${has(d, "kninem")} state=${JSON.stringify(st)} cmdDouble=${cp.double}`);
+              && afterEntry.every((x) => x.startsWith("0g0")) && draftCleared.every(Boolean) && cp.double === 0 && op.double === 0 && runtimeErrors.length === errors0;
+            record(label9, ok, `locksAtExit(cmd,print)=${atExit.join(",")} afterReentry(cmd,gate,queue)=${afterEntry.join(",")} draftsCleared=${draftCleared.join(",")} keyboardAfter=${has(d, "kninek")} mobileAfter=${has(d, "kninem")} state=${JSON.stringify(st)} cmdDouble=${cp.double}`);
           } catch (error) { record(label9, false, `exception ${String(error).slice(0, 160)}`); }
 
           const label10 = "K10 Consecutive mobile inputs: one box at a time, every command runs in order";
@@ -1324,7 +1334,6 @@ try {
           // reported as partialKept); the mobile command and keys typed after Enter must still run.
           const label11 = "K11 Keyboard Enter and mobile submit in the same tick, five offsets: no deadlock, mobile and later keyboard commands run";
           if (await runShellCase(label11)) try {
-            const preserveDraft = process.env.EDGE_EXPECT_SHELL_DRAFT === "1";
             const errors0 = runtimeErrors.length;
             await visitShell(); await idle(); await resetAll();
             const runs = [];
