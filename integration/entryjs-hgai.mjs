@@ -31,7 +31,10 @@ try {
 
   server = await serveProject({ project, assets, assetDirs: [], name: "hgai-runtime",
     cwd: upstream, port: 0, reload: false });
-  browser = await chromium.launch({ executablePath: chromiumPath });
+  const args = process.env.HGAI_SOFTWARE_CANVAS === "1"
+    ? ["--disable-gpu", "--disable-accelerated-2d-canvas"]
+    : [];
+  browser = await chromium.launch({ executablePath: chromiumPath, args });
   const page = await browser.newPage();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
