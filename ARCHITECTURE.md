@@ -17,7 +17,9 @@
 > 관련 문서: [docs/HGAI.md](docs/HGAI.md), [docs/HISTORY.md](docs/HISTORY.md),
 > [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [DESIGN.md](DESIGN.md).
 
-## 0. 저장소 레이아웃 (PR #3 제안, DoubDu 결정 대기)
+## 0. 저장소 레이아웃 (DoubDu 결정 대기 — #53)
+
+원안은 PR #3이었다. 그 커밋은 `claude/ut3-integration`에 흡수돼 PR #3은 닫혔고, `develop` 반영은 PR #51이다.
 
 | 경로 | 용도 |
 |---|---|
