@@ -1,7 +1,7 @@
 # Known Issues
 
 > 기준: HigraOS Beta v0.4.3e (36,619,073 bytes). 아래 원본 이슈는 모두 **정적 분석**(블록 코드)으로 찾았다.
-> 엔트리에서 재현해 본 것은 아직 없다. 재현 절차는 런타임 검증용이다 ([docs/RUNTIME_MATRIX.md](docs/RUNTIME_MATRIX.md)).
+> 엔트리에서 재현해 본 것은 KI-016(가져오기·하드링크)뿐이다. 나머지 재현 절차는 런타임 검증용이다 ([docs/RUNTIME_MATRIX.md](docs/RUNTIME_MATRIX.md)).
 > 근거 위치 표기: `장면 › 오브젝트 Tn`(ent_dump 스레드 번호) 또는 `함수 이름`.
 > 재현 도구: `python3 tools/ent_dump.py <ent> --scene <장면>`.
 
@@ -123,16 +123,19 @@
 - Issue: #17
 
 ### KI-016: 하드링크가 든 아카이브의 가져오기 호환성
-- 상태: open · process · major
+- 상태: **resolved** · process · major (2026-12-23 런타임 확인)
 - 내용: 0.4.3e tar에는 하드링크가 60개 있다. 엔트리가 이 파일을 정상적으로 가져오는지, 재패키징할 때 하드링크를 유지할지 실파일로 펼칠지 정해야 한다. 안전 추출 규칙이 "링크 거부"라면 기준 원본이 거부된다 (PR #7 참고).
-- 근거: ✅ (tar 구조) / 🧪 (엔트리 가져오기)
+- 결과: 엔트리 오프라인 2.1.28은 **하드링크를 거부하지 않고 그대로 유지한다.** 편집기의 unpack 필터는 `SymbolicLink`만 거른다. 정리본 `aba9fd4eddba`를 가져온 뒤 `%APPDATA%\Entry\temp`는 경로 1,318 · 고유 inode 1,258 · `nlink>1` 경로 64(그룹 4) = 추가 링크 항목 **60**. 편집기 번들 `node-tar`로 같은 설정으로 다시 포장하면 바이트는 달라지지만 `ent_package.py compare`가 "identical: 1318 file SHA-256 hashes and 2243 directory paths and 60 hard links"를 보고한다. → 세 갈래 중 **"60 유지"**. 재패키징 규칙은 하드링크 유지로 확정해도 된다.
+- 남은 부분: 편집기 **UI의 "작품 저장하기"**를 거친 저장은 검증되지 않았다 (pack 경로를 외부에서 동일 설정으로 재현). `project.json` 재작성(`changeObjectsPath(toExternal)` + `JSON.stringify`) 차이는 미확정. A2·A3은 화면 확인이 남아 있다.
+- 근거: ✅ (tar 구조) / ✅ (가져오기·재포장 실측, 2026-12-23) / 🧪 (UI 저장 경로)
+- 절차·전문: [docs/OFFLINE_IMPORT_A1.md](docs/OFFLINE_IMPORT_A1.md) §4
 - Issue: #18
 
 ### KI-017: 원본 리스트의 사용자 데이터 (개인정보)
 - 상태: **in-progress** · privacy · **critical** (공개 Release 자산에 이미 포함)
 - 내용: 클라우드·실시간 변수와 리스트(0.4.x `accList`, 과거 버전의 계정·메시지·요청·방문자 리스트, `PW`)에 다른 사용자가 쓴 값이 저장돼 있다. 이 원본들은 이미 공개 Release에 올라가 있다. 값은 어떤 문서·이슈에도 옮기지 않는다.
 - 진행: 공통 정책 `privacy/policy.json`을 Codex 생성기(`ent_sanitize`)와 Claude 검증기(`ent_privacy`)가 함께 읽는다. **원본은 그대로 두고 정리된 복사본**을 만든다. HGAI·가중치·시스템 리스트는 유지하고, 정리 대상은 `cloud: local`. 동작 패치: 닉네임 수집 삭제, 빈 닉네임 Guest (`patches/001`, `002`). 자세한 내용은 [privacy/README.md](privacy/README.md), [patches/PIPELINE.md](patches/PIPELINE.md).
-- 남은 결정 (DoubDu): 정책·baseline 해시 승인, Release 원본 비공개 전환, 정리본 공개, 레거시 3개 `PW` 처리, `user` 제거 여부(#18 A1 뒤).
+- 남은 결정 (DoubDu): 정책·baseline 해시 승인, Release 원본 비공개 전환, 정리본 공개, 레거시 3개 `PW` 처리, `user` 제거 여부(**여전히 미결** — A1은 끝났지만 `user` 제거본 가져오기는 도달하지 못했다, [docs/OFFLINE_IMPORT_A1.md](docs/OFFLINE_IMPORT_A1.md) §4). 최상위 `nickname` 키는 **존재하지 않음**이 확인돼 정리 대상에서 제외한다.
 - 근거: ✅ (개수·종류만 확인)
 - Issue: #19
 
@@ -142,3 +145,12 @@
 - 내용: 블록 수준에서 문자 하나마다 화면 문자열 전체를 다시 만든다. 실제 비용(O(n²) 여부)은 엔트리 문자열 구현에 따라 다르다 🔶. 파일 찾기는 찾은 뒤에도 끝까지 돈다. `tree`/`cat`처럼 출력이 큰 명령에서 지연이 생길 것으로 보인다 🔶.
 - 근거: ✅ (코드) / 🧪 (체감 지연)
 - Issue: #20
+
+### KI-019: 엔트리 오프라인 2.1.28 가져오기 결함 (상용 제품, 아카이브와 무관)
+- 상태: open · upstream · minor (우회 가능)
+- 내용: (1) `loadProject`는 `removeDirectoryRecursive(userData/temp)` 직후 `fs-extra.moveSync(uploads/<id>/temp → userData/temp, {overwrite:true})`를 호출하는데, 이 단계에서 가져오기가 실패할 수 있다. 같은 인자로 외부에서 재현하면 성공하므로 **비결정적 실패**다. (2) `ipcMainHelper`가 `m.error("loadProject failed, ${e.message}")` 식으로 템플릿 리터럴이 아닌 **쌍따옴표 리터럴**을 쓴다. `${e.message}`가 그대로 로그에 남아 실제 원인을 알 수 없다. (1)의 진단이 막히는 이유가 (2)다.
+- 영향: 이 저장소의 아카이브·도구 문제가 아니다. 실패해도 같은 파일을 다시 열면 성공한다. 다만 A1 이후의 런타임 검증(B–I)에서 가져오기 재시도가 필요할 수 있다.
+- 별건(환경): 좀비 `Entry.exe` 프로세스가 Electron single-instance lock을 쥐면 새 인스턴스가 조용히 종료된다. `--user-data-dir`로 프로필을 분리해 우회한다.
+- 심볼릭 링크 권한 오류는 이번 실행에서 **발생하지 않았다** — 아카이브에 심볼릭 링크가 0개이고 편집기도 심볼릭 링크만 거른다. Windows 심볼릭 링크 권한 문제는 추출 도구(개발자 모드 미설정) 쪽 환경 문제이지 제품 결함이 아니다.
+- 근거: ✅ (`main.bundle.js` 정적) / ✅ (실행 로그 1건)
+- Issue: #18
