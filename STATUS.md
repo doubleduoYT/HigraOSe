@@ -12,3 +12,15 @@
 - Next: lead decisions on #19, Entry runtime check of the sanitized baseline (#18), integrate the sanitize step into Codex's packaging/CI (#7), then fix KNOWN_ISSUES on dedicated branches.
 
 2026-12-06 — Codex independently reproduced the frozen UT3 integration build (`579525a`) and its three pinned stage hashes. The separate [pointer candidate in PR #45](https://github.com/doubleduoYT/HigraOSe/pull/45) passed desktop and mobile-viewport Chromium pointer checks and the grouped EntryJS regressions. [PR #46](https://github.com/doubleduoYT/HigraOSe/pull/46) hardens the delivery verifier against duplicate UI picture destinations. Both await cross-review and the lead's decision. Physical input, audible sound, and official Entry Offline import/re-save remain open.
+
+2026-12-23 — Claude: branch stack reorganization. No project code changed.
+
+- `develop` still holds only `README.md`. All 93 commits / 118 files of work sit on `claude/ut3-integration`, which had no pull request of its own, so every other branch stacked on top of the previous one (up to 9 levels: `#47 → #40 → #38 → #37 → #36 → #35 → #33 → #30 → #4 → develop`). The integration branch is now proposed to `develop` as **#51**.
+- 12 open pull requests were already fully contained in `claude/ut3-integration` (`git rev-list --count origin/claude/ut3-integration..origin/<branch>` = 0) and were closed with that evidence: #3, #4, #26, #30, #33, #34, #35, #36, #37, #38, #39, #43. Branches were kept, so any of them can be reopened.
+- #31 and #32 were closed as superseded: no files of their own, and their single commit (`patches/200_phone_state.py`, `patches/300_messages_state.py`) continued into `210`–`250` and `310`–`350`.
+- #29 was `CONFLICTING` only because the branch was 91 files behind. `patches/015_mobile_shell_modal_guard.py` is byte-identical to the integration copy; the remaining delta is `tests/test_real_archives.py::test_modal_guard_wraps_both_answer_paths`, which Codex should rebase. Bases of #29, #31, #32 and #40 were moved off closed branches to `claude/ut3-integration`.
+- Open pull requests: 24 → 14, maximum base depth 9 → 3.
+- **Gap found: there is no CI at all** (`.github/` is empty on `claude/ut3-integration`). `tests/` currently has 132 cases that only run by hand. #7 carries `.github/workflows/entry-validation.yml`; splitting just that file out is the suggested next step before #51 lands. CI remains Codex's area (AGENTS.md).
+- `patches/README.md` documented 7 of the 26 patch modules. **#52** completes the table by `pipeline.json` stage and links each row to its `docs/RUNTIME_MATRIX.md` id.
+- Tests run locally on Windows: 131 of 132 pass, 13 skipped (archives absent). The one error is `test_pack_rejects_symlink_and_keeps_existing_output` failing on `WinError 1314` (no symlink privilege) — environment, not code.
+- Still blocked on the lead, unchanged: #19 (privacy, critical), #18 (hardlink import, official Offline runtime), #15 (music clone strategy), #17 (call/mesg scope). No original or sanitized archive was downloaded or published during this reorganization.
