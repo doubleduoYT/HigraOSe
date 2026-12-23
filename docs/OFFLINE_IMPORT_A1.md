@@ -24,11 +24,45 @@ Issue [#18](https://github.com/doubleduoYT/HigraOSe/issues/18) · 매트릭스 �
 
 ## 1. 준비
 
-대상 파일과 기대 해시:
+### 실행 호스트 (2026-12-23 확인)
+
+| 항목 | 확인 결과 |
+|---|---|
+| 엔트리 오프라인 | **설치돼 있음** — `C:\Entry\Entry.exe`, ProductVersion **2.1.28.0** (Electron 패키징) |
+| 사용자 프로필 | `%APPDATA%\Entry` (마지막 사용 2026-10-06) |
+| Python | 3.14.2 |
+| OS | Windows 11 Education 10.0.26100 |
+| 디스크 여유 | 약 14.9 GB (`C:` 단일 볼륨) |
+| 대상 `.ent` | **없음.** 릴리스가 draft라 인증 다운로드가 필요하다 (#19, `archives/README.md`) |
+
+즉 막히는 건 편집기가 아니라 **입력 파일**이다. 정리본을 만들려면 원본 baseline을 먼저 받아야 한다.
+
+### 프로필 잔여물 (왕복 비교 오염 방지)
+
+엔트리 오프라인은 `%APPDATA%\Entry` 아래에 가져온 작품의 리소스를 남긴다. 2026-12-23 기준 상태:
+
+| 폴더 | 파일 | bytes |
+|---|---:|---:|
+| `import` | 1 | 74,722 |
+| `temp` | 23 | 56,931 |
+| `uploads` | 1,498 | 69,481,033 |
+
+이전 작업의 산물이므로 **지우지 않는다.** 대신 가져오기 직전과 직후에 위 3개 폴더의 파일 수·합계 크기를
+적어 두면, 이번 가져오기가 남긴 footprint만 떼어 볼 수 있다. 1,246개 png와 11개 mp3가 `uploads`에
+추가되는지가 리소스 전개 방식을 보여주는 신호다.
+
+```powershell
+foreach ($d in 'import','temp','uploads') {
+  $f = Get-ChildItem "$env:APPDATA\Entry\$d" -Recurse -File -ErrorAction SilentlyContinue
+  "{0}: {1} files, {2} bytes" -f $d, $f.Count, ($f | Measure-Object Length -Sum).Sum
+}
+```
+
+### 대상 파일과 기대 해시
 
 | 대상 | 파일 | SHA-256 | 용도 |
 |---|---|---|---|
-| 원본 baseline | `HigraOS-Beta-v0.4.3e.ent` | `ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df` | 대조용 (비공개 환경에서만) |
+| 원본 baseline | `HigraOS-Beta-v0.4.3e.ent` | `ca23cd1740eb48ccc877cd3b230aeb4144fbf34cc0a697253ae29036d32845df` | 정리본 생성 입력 + 대조용 (비공개 환경에서만) |
 | 정리본 후보 | `HigraOS-Beta-v0.4.3e-public.ent` | `privacy/README.md`·`patches/pipeline.json`의 고정값 | **A1a 기본 대상** |
 | 패치 후보 | `out/candidates/…` | `manifest.json` | 단계별 후보 (선택) |
 
@@ -46,7 +80,15 @@ python tools\ent_inspect.py .\HigraOS-Beta-v0.4.3e-public.ent --json -o before.j
 멤버 3,561 = 파일 1,258 + 디렉터리 2,243, 하드링크 60, 심볼릭 링크 0, 압축 해제 46,805,640 bytes,
 png 1,246 · mp3 11 · json 1. 장면 17 · 오브젝트 118 · 변수 126 · 리스트 69.
 
-엔트리 오프라인 버전을 적어둔다 (도움말 → 정보). 2.1.37 기준으로 문서를 썼다.
+실행 때 편집기가 보고하는 버전도 적어둔다 (도움말 → 정보). 바이너리 메타데이터상으로는 2.1.28.0이다.
+
+정리본은 원본에서 로컬로 만든다 (공개하지 않는다, #19).
+
+```powershell
+python tools\ent_privacy.py audit    .\HigraOS-Beta-v0.4.3e.ent --policy privacy\policy.json
+python tools\ent_privacy.py sanitize .\HigraOS-Beta-v0.4.3e.ent .\HigraOS-Beta-v0.4.3e-public.ent --policy privacy\policy.json
+python tools\ent_privacy.py verify   .\HigraOS-Beta-v0.4.3e.ent .\HigraOS-Beta-v0.4.3e-public.ent --policy privacy\policy.json
+```
 
 ## 2. 가져오기 (A1 / A1a)
 
@@ -56,6 +98,7 @@ png 1,246 · mp3 11 · json 1. 장면 17 · 오브젝트 118 · 변수 126 · �
    - 열렸는가 / 오류가 났는가. 오류면 **메시지 전문**과 발생 시점(불러오기 중 / 열린 뒤).
    - 불러오기에 걸린 대략의 시간, 편집기가 멈추는 구간이 있었는지.
    - 열린 뒤 장면 탭 수, 오브젝트 목록 수 (A2: 17 / 118 기대).
+   - 위 PowerShell 한 줄을 다시 돌려 `import`/`temp`/`uploads`의 파일 수·크기 증가분.
 4. 소리 확인 (A3, KI-016 핵심): `music` 장면과 다른 장면 2곳(`home`, `shell`)의 `MusicService`
    오브젝트를 열어 **소리 탭에 mp3가 있는지, 재생되는지** 확인한다. 하드링크 60개는 장면별
    `MusicService` 사본들이 공유하는 mp3를 가리킨다. 가져오기가 링크를 잘못 처리하면 **일부 장면에서만
