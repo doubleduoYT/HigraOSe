@@ -88,6 +88,7 @@ UI 그림은 `assets/comm-ui/manifest.json`에 적힌 SHA-256·크기를 확인�
 - 새 블록은 `ctx.clone(기존 블록)`으로 만든다. 블록 형식을 직접 지어내지 않는다.
 - 클라우드·실시간 변수 값은 바꾸지 않는다 (`set_variable_value`가 거부한다). 값은 로그에 남기지 않는다.
 - 단계끼리 같은 블록을 건드리지 않게 한다. `pipeline`은 단계마다 단독 적용 결과도 만든다.
+- 패치를 추가하면 `pipeline.json`과 위 표에도 같이 넣는다. `tests/test_patch_docs.py`가 둘 중 하나라도 빠지면 실패한다 (아카이브 없이 돈다).
 
 ## 결정 대기
 
