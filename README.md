@@ -6,7 +6,7 @@ HigraOSe is an Entry-based operating system simulator and the first stage of the
 
 ## Status
 
-Repository bootstrap. The working baseline is Korean compact HigraOS Beta v0.4.3e (36,619,073 bytes). Six original archives are available in [Releases](https://github.com/doubleduoYT/HigraOSe/releases/tag/entry-originals). See [STATUS.md](STATUS.md) and [archive manifest](archives/README.md).
+Repository bootstrap. The working baseline is Korean compact HigraOS Beta v0.4.3e (36,619,073 bytes). Six original archives are kept in the `entry-originals` release, which is a **draft** as of 2026-12-23 and needs push access: the originals still carry third-party user data (#19). See [STATUS.md](STATUS.md) and the [archive manifest](archives/README.md) for how to fetch and verify them.
 
 ## Roadmap
 

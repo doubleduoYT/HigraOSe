@@ -5,6 +5,9 @@
     gh release download entry-originals -R doubleduoYT/HigraOSe -D /path/to/archives
     HIGRAOS_ARCHIVES=/path/to/archives python3 -m unittest tests.test_real_archives -v
 
+릴리스는 2026-12-23 부터 draft 라 위 다운로드에는 푸시 권한이 필요하다 (#19).
+비인증 CI 러너에서는 받을 수 없으므로 아카이브가 없으면 그대로 skip 된다.
+
 여기서 확인하는 값은 Claude 가 2026-12-05 에 실제 원본으로 관측한 '정적 분석' 결과다.
 엔트리에서 실행해 본 결과가 아니다.
 """
