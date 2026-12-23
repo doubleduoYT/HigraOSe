@@ -8,7 +8,7 @@
 원본 보관·추출·왕복 검증은 [docs/entry-project.md](entry-project.md)(Codex, PR #2)와
 [archives/README.md](../archives/README.md)(ChatGPT, PR #3)를 따른다. 이 문서는 그 다음 단계인 **구조 분석**만 다룬다.
 
-1. 기준 원본은 HigraOS Beta v0.4.3e compact (36,619,073 bytes). Release `entry-originals`에서 받는다.
+1. 기준 원본은 HigraOS Beta v0.4.3e compact (36,619,073 bytes). Release `entry-originals`에서 받는다. 2026-12-23부터 이 릴리스는 **draft**라 푸시 권한이 있어야 하고, 받는 방법은 [archives/README.md](../archives/README.md)에 있다 (#19).
 2. 원본 `.ent`의 SHA-256이 `archives/README.md`의 값과 일치하는지 먼저 확인한다. 원본 바이트는 절대 수정하지 않는다.
    분석은 로컬 복사본으로도 가능하다.
 3. 기준 리포트를 만든다 (원본을 디스크에 풀지 않고 `project.json`만 메모리에서 읽음):

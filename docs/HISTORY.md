@@ -1,6 +1,6 @@
 # HG OS 시리즈 개발 역사와 버전 비교
 
-> 근거: Release `entry-originals`의 `.ent` 6개. 모두 SHA-256 일치를 확인했다.
+> 근거: Release `entry-originals`의 `.ent` 6개. 모두 SHA-256 일치를 확인했다. 이 릴리스는 2026-12-23부터 draft라 푸시 권한이 있어야 받는다 (#19, [archives/README.md](../archives/README.md)).
 > `tools/ent_inspect.py --compare`로 정적 분석한 결과이며, 실행 동작은 검증하지 않았다 🧪.
 > 시간 순서와 계보는 파일명·버전 번호·구조 비교로 추정했다 🔶.
 > 개인정보 보호를 위해 리스트의 사용자 데이터 값은 적지 않는다.

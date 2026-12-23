@@ -21,7 +21,7 @@
 
 | 경로 | 용도 |
 |---|---|
-| Releases `entry-originals` | 원본 `.ent` 6개 + `SHA256SUMS.txt` (바이트 보존) |
+| Releases `entry-originals` | 원본 `.ent` 6개 + `SHA256SUMS.txt` (바이트 보존). 2026-12-23부터 **draft**이라 푸시 권한이 있어야 받는다 (#19) |
 | `archives/` | 체크섬·릴리스 색인 |
 | `src/entry/` | 형식 검증 후 편집 가능한 추출본 (Codex #2/#7) |
 | `tools/`, `tests/` | 검증·분석 도구와 테스트 |

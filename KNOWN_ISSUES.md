@@ -20,6 +20,7 @@
 
 ### KI-001: 원본 프로젝트 미제공
 - 상태: **resolved** — Release `entry-originals`에 6개 업로드, SHA-256 6/6 일치 (Codex, Claude 각자 확인, Issue #5).
+- 2026-12-23부터 이 릴리스는 **draft**다. 자산 7개는 그대로 있고 푸시 권한으로만 받는다 (#19, KI-017). 받는 방법은 [archives/README.md](archives/README.md).
 
 ### KI-002: README의 깨진 링크
 - 상태: fixed by PR #3.
@@ -129,10 +130,12 @@
 - Issue: #18
 
 ### KI-017: 원본 리스트의 사용자 데이터 (개인정보)
-- 상태: **in-progress** · privacy · **critical** (공개 Release 자산에 이미 포함)
-- 내용: 클라우드·실시간 변수와 리스트(0.4.x `accList`, 과거 버전의 계정·메시지·요청·방문자 리스트, `PW`)에 다른 사용자가 쓴 값이 저장돼 있다. 이 원본들은 이미 공개 Release에 올라가 있다. 값은 어떤 문서·이슈에도 옮기지 않는다.
+- 상태: **in-progress** · privacy · **critical** (2026-12-23 이전까지 공개 Release 자산에 포함돼 있었다)
+- 내용: 클라우드·실시간 변수와 리스트(0.4.x `accList`, 과거 버전의 계정·메시지·요청·방문자 리스트, `PW`)에 다른 사용자가 쓴 값이 저장돼 있다. 값은 어떤 문서·이슈에도 옮기지 않는다.
+- 노출 차단 (2026-12-23, DoubDu 승인): Release `entry-originals`를 **draft**로 전환했다. 전환 전 비인증 `curl`은 자산 URL과 API 모두 200이었고, 전환 뒤 같은 URL 4개가 모두 404다. 자산 7개(134,365,403 bytes)는 id·이름·크기·상태 모두 그대로다. `prerelease: true`는 라벨일 뿐 접근 제어가 아니므로 차단에 기여하지 않았다.
+- 노출 흔적: draft 전환 시점의 다운로드 수는 `.ent` 5개와 `SHA256SUMS.txt`가 각 3, 기준 `HigraOS-Beta-v0.4.3e.ent`가 8이다. 업로드 당사자와 검증한 두 에이전트(Issue #5)로 상당 부분 설명되지만 전부 대응되지는 않는다. GitHub는 다운로드 주체를 알려주지 않으므로 **제3자 다운로드 여부는 확인 불가**이며, 설명되지 않는 건수는 잠재적 외부 노출로만 기록한다 (단정하지 않는다).
 - 진행: 공통 정책 `privacy/policy.json`을 Codex 생성기(`ent_sanitize`)와 Claude 검증기(`ent_privacy`)가 함께 읽는다. **원본은 그대로 두고 정리된 복사본**을 만든다. HGAI·가중치·시스템 리스트는 유지하고, 정리 대상은 `cloud: local`. 동작 패치: 닉네임 수집 삭제, 빈 닉네임 Guest (`patches/001`, `002`). 자세한 내용은 [privacy/README.md](privacy/README.md), [patches/PIPELINE.md](patches/PIPELINE.md).
-- 남은 결정 (DoubDu): 정책·baseline 해시 승인, Release 원본 비공개 전환, 정리본 공개, 레거시 3개 `PW` 처리, `user` 제거 여부(#18 A1 뒤).
+- 남은 결정 (DoubDu): 정책·baseline 해시 승인, 정리본 공개, 레거시 3개 `PW` 처리, `user` 제거 여부(#18 A1 뒤), 비공개 저장소 이전 여부, 릴리스 자산 삭제 여부. 승인 전까지 이전·삭제·원본 수정은 하지 않는다. `entry-sanitized`의 공개 상태도 그대로 두고, 개인정보 검증이 끝나기 전에는 새 정리본을 공개하지 않는다.
 - 근거: ✅ (개수·종류만 확인)
 - Issue: #19
 
