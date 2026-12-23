@@ -22,17 +22,17 @@
 - 상태: **resolved** — Release `entry-originals`에 6개 업로드, SHA-256 6/6 일치 (Codex, Claude 각자 확인, Issue #5).
 
 ### KI-002: README의 깨진 링크
-- 상태: fixed by PR #3.
+- 상태: fixed by PR #3 — 해당 커밋은 `claude/ut3-integration`에 흡수됐고 PR #3은 닫혔다. `develop` 반영은 PR #51.
 
 ### KI-003: `AGENTS.md`와 저장소 레이아웃 제안 중복
 - 상태: open · process · major
-- 내용: PR #2와 #3이 서로 다른 `AGENTS.md`를 추가한다. 추출본 위치도 `project/`와 `src/entry/`로 갈린다 (현재 #3의 `src/entry/` 쪽으로 수렴하는 중).
-- 해결: 하나로 통합하고 DoubDu가 최종 결정.
+- 내용: PR #2와 #3이 서로 다른 `AGENTS.md`를 추가한다. 추출본 위치도 `project/`와 `src/entry/`로 갈렸다. #3은 통합본에 흡수돼 닫혔으므로 `claude/ut3-integration`의 `AGENTS.md`와 `src/entry/`가 사실상의 기준이다. 남은 차이는 PR #2 쪽 `AGENTS.md` 한 판뿐이다.
+- 해결: #2에만 있는 문장 중 살릴 것을 확인하고 하나로 통합. DoubDu가 최종 결정 (#53).
 
 ## 원본 (v0.4.3e)
 
 ### KI-004: 모바일/태블릿 셸 입력이 명령을 실행하지 못함
-- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · bug · **major**
+- 상태: **in-progress** — `patches/010_ki004_mobile_shell_input.py`, `patches/015_mobile_shell_modal_guard.py` (PR #51, 정적 확인, 런타임 🧪) · bug · **major**
 - 위치: shell › screen T3, shell › bg1 T1 (0.4.3e에서 추가)
 - 내용: `ask_and_wait` 답을 `셸 출력`으로 화면에 찍은 뒤 `셸 명령 실행`을 부른다. 그런데 `셸 입력줄`에 답을 넣지 않는다. 그래서 이전 입력줄(보통 빈 문자열)이 실행된다.
 - 기대: 답이 `셸 입력줄`로 들어가 실행되고, 프롬프트가 다시 출력돼야 한다.
@@ -40,14 +40,14 @@
 - Issue: #8
 
 ### KI-005: 위쪽 화살표(키 38)가 capsLock을 토글함
-- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · bug · minor
+- 상태: **in-progress** — `patches/030_ki005_keyboard_modifiers.py` (PR #51, 정적 확인, 런타임 🧪) · bug · minor
 - 위치: shell › keyb (`when_some_key_pressed("38")`)
 - 내용: Caps Lock 키 코드는 20이다. 38은 ArrowUp이라 방향키를 누르면 대소문자가 바뀐다. 이 키를 history 탐색에 쓰려 했던 것인지는 🔶.
 - 근거: ✅
 - Issue: #9
 
 ### KI-006: 도달할 수 없는 중복 셸 명령 분기와 버전 문자열 불일치
-- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · structure · minor
+- 상태: **in-progress** — `patches/050_ki006_dedupe_and_version.py` (PR #51, 정적 확인, 런타임 🧪) · structure · minor
 - 위치: 함수 `셸 명령 실행`
 - 내용: `help`, `whoami`, `id`, `hostname`, `uname`은 if-else 사슬에 두 번 나온다. 뒤쪽 분기는 앞에서 먼저 걸려 실행되지 않는다. 두 명령 세트("EntryLinux" 계열)가 합쳐진 흔적이다. reboot 메시지, `neofetch`, `uname` 출력의 버전 문자열은 `0.3.5e`다 (프로젝트는 0.4.3e).
 - 기대: 하나만 남기고, 버전은 상수 변수 한 곳에서 관리.
@@ -55,14 +55,14 @@
 - Issue: #10
 
 ### KI-007: VFS 경로 정규화 누락과 항목 순서 변경
-- 상태: open · bug · minor
+- 상태: **in-progress** — `patches/400_vfs_paths.py` (PR #51, 정적 확인, 런타임 🧪 F2·F3·F4) · bug · minor
 - 위치: 함수 `셸 경로 해석`, `셸 부모 경로`, `셸 명령 실행`(write/append)
 - 내용: `./x`, `a/../b` 같은 중간 `.`/`..`를 정규화하지 않는다. 그래서 같은 파일이 다른 경로 문자열로 만들어질 수 있다. `write`/`append`는 항목을 지우고 끝에 다시 추가하기 때문에 `ls`/`tree`의 순서가 바뀐다.
 - 근거: ✅ (코드) / 🧪 (동작)
 - Issue: #11
 
 ### KI-008: 셸 `lock`이 잠금 화면이 아니라 welcome으로 이동
-- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · ux · minor
+- 상태: **in-progress** — `patches/040_ki008_lock_command.py` (PR #51, 정적 확인, 런타임 🧪) · ux · minor
 - 위치: 함수 `셸 명령 실행` (`lock`, `logout` 분기 모두 `start_scene(#welcome)`)
 - 내용: 전원 메뉴의 잠금은 #lock으로 간다. 그런데 셸 `lock`은 `logout`과 똑같이 동작한다.
 - 기대: `lock` → #lock, `logout` → #welcome (DoubDu 확인 필요).
@@ -70,7 +70,7 @@
 - Issue: #12
 
 ### KI-009: 셸 디버그 오버레이 기본 활성화와 부적절한 문구
-- 상태: **in-progress** (PR #26, 정적 확인, 런타임 🧪) · ux · major (공개 프로젝트 기준)
+- 상태: **in-progress** — `patches/020_ki009_debug_overlay.py` (PR #51, 정적 확인, 런타임 🧪) · ux · major (공개 프로젝트 기준)
 - 위치: shell › ovlay
 - 내용: `디버그 모드` 초기값이 1이라 FPS/버퍼 오버레이가 매 프레임 그려진다. 한 분기에 부적절한 문구가 들어 있다. 이 분기는 `입력 버퍼`가 항상 비어 있어 현재는 도달하지 않는다. FPS 측정 스레드는 `when_run_button_click`으로 시작하므로 장면 전환 뒤에는 다시 시작되지 않을 수 있다 🔶.
 - 기대: 기본은 끄고, 문구는 제거한다.
@@ -78,7 +78,7 @@
 - Issue: #13
 
 ### KI-010: 쓰기만 하는 상태 변수, 계속 늘어나는 리스트, 전원 상태 불일치
-- 상태: open · structure · minor
+- 상태: **일부 in-progress** — 리스트 `1` 누적만 `patches/410_boot_scratch.py`로 막았다 (PR #51, 런타임 🧪 B6). 나머지 항목(쓰기만 하는 변수, 참조 없는 변수, `idk`, `입력 버퍼`, powerMenu 전원 상태)은 **open** · structure · minor
 - 내용:
   - 리스트 `1`: boot › (1)엔트리봇 T1이 부팅마다 100개씩 추가하고, 읽는 곳이 없다. 재부팅할수록 커진다.
   - `출력 버퍼`, `셸 커서 표시`, `셸 CR 무시`, `OS 전원 상태`, `OS 마지막 전원 명령`: 쓰기만 하고 읽지 않는다.
@@ -102,7 +102,7 @@
 - Issue: #14
 
 ### KI-013: 음악 서비스 15–16중 복제
-- 상태: open · structure · major (유지보수)
+- 상태: open · structure · major (유지보수) — 비교 도구 `tools/ent_clone_diff.py`는 통합본에 있다(PR #51). 복제를 줄이는 변경 자체는 리드 승인 대기 (#53)
 - 위치: 모든 장면 › MusicService(440블록 ×15), MusicSpectrumDriver(128블록 ×16)
 - 내용: 장면 전환 때 스크립트가 멈추는 엔트리 특성 때문에 넣은 복제다. 전체 블록의 46%를 차지한다. 수정하려면 15–16곳을 똑같이 고쳐야 하고, 사본마다 소리도 따로 들고 있다.
 - 방향: 엔트리 안에서는 "한 곳에서 고치고 도구로 복제를 동기화"하는 방식이 현실적이다 (`ent_inspect` 복제 검출 활용). 장면이 없는 Scratch나 상주 노드가 있는 Godot/Unity에서는 하나로 합칠 수 있다. 구조 변경이므로 DoubDu 승인 필요.
@@ -110,15 +110,15 @@
 - Issue: #15
 
 ### KI-014: HGAI 문자열 결합과 문자열 비교 가정
-- 상태: open · bug 위험 · minor
+- 상태: open · bug 위험 · minor — 수정안 `patches/experimental/hgai/510_hgai_string_safety.py`는 PR #47, 런타임 하네스 `integration/entryjs-hgai.mjs`는 PR #40에 있고 둘 다 아직 통합본에 없다
 - 위치: HGAI4 › HGAI2
 - 내용: 응답 조각을 `calc_basic(…, "PLUS", …)`로 이어 붙인다. 숫자처럼 보이는 조각끼리는 덧셈이 될 수 있다. 이진 탐색은 엔트리의 `LESS` 문자열 비교가 코드포인트 순이라고 가정한다.
 - 근거: 🔶 / 🧪 — 엔트리에서 숫자형 질문과 정렬 경계 질문으로 확인 필요.
 - Issue: #16
 
 ### KI-015: 전화·메시지 앱은 자리표시자
-- 상태: open · feature gap
-- 내용: call과 mesg 장면에는 열기 애니메이션과 뒤로 버튼만 있다. 이것을 기능 버그로 보지 않고 v1.0.0 범위 결정 항목으로 둔다.
+- 상태: **구현됨, 범위 결정 대기** · feature gap
+- 내용: 원본의 call과 mesg 장면에는 열기 애니메이션과 뒤로 버튼만 있었다. 통합본에는 `patches/070`(공용 가상 연락처), `200`–`250`(전화: 상태·UI·발신/수신 전환·기록 20건·탭 화면), `300`–`350`(문자: 메시지 100건·대화 UI·입력 바)이 들어가 있다 (PR #51, 런타임 🧪). 이 구현을 v1.0.0 범위로 확정할지는 리드 결정 항목이다 (#53).
 - 근거: ✅
 - Issue: #17
 
