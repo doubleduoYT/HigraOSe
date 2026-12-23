@@ -33,9 +33,9 @@ Issue [#18](https://github.com/doubleduoYT/HigraOSe/issues/18) · 매트릭스 �
 | Python | 3.14.2 |
 | OS | Windows 11 Education 10.0.26100 |
 | 디스크 여유 | 약 14.9 GB (`C:` 단일 볼륨) |
-| 대상 `.ent` | **없음.** 릴리스가 draft라 인증 다운로드가 필요하다 (#19, `archives/README.md`) |
+| 대상 `.ent` | **확보됨** (2026-12-23) — 리드 승인 아래 draft 릴리스에서 인증 다운로드, 저장소·클라우드 동기화 경로 밖의 접근 제한 디렉터리에 읽기 전용 보관. `SHA256SUMS.txt` 대조 6/6 일치. 작업용 사본은 별도 |
 
-즉 막히는 건 편집기가 아니라 **입력 파일**이다. 정리본을 만들려면 원본 baseline을 먼저 받아야 한다.
+원본 백업 경로와 작업용 사본 경로는 이 저장소에 적지 않는다 (로컬 전용).
 
 ### 프로필 잔여물 (왕복 비교 오염 방지)
 
@@ -125,7 +125,98 @@ python tools\ent_package.py compare .\HigraOS-Beta-v0.4.3e-public.ent .\reexport
    - `compare`가 보고한 차이의 종류 (바이트 차이 / 구조 차이 / 리소스 차이).
    - 클라우드·실시간 표시가 바뀌었는지 (정리본은 `cloud: local`이어야 한다). **값은 적지 않는다.**
 
-## 4. 결과 반영
+## 4. 실행 결과 (2026-12-23/24, DoubDu 호스트)
+
+환경: 엔트리 오프라인 2.1.28 (`C:\Entry\Entry.exe`, ProductVersion 2.1.28.0) · Windows 11 Education 10.0.26100 · 비로그인 · 네트워크 연결 상태에서 실행(업데이트 확인만 발생, 클라우드 쓰기 없음).
+대상: 정리본 `aba9fd4eddba` (`ent_privacy sanitize` 출력, 36,443,259 bytes). 원본은 열지 않았다.
+
+### A1 — 가져오기
+
+| 항목 | 결과 |
+|---|---|
+| 가져오기 성공 | **예** (실행 4회차, 23:30:51) |
+| 하드링크 거부 | **없음.** 편집기의 unpack 필터는 `SymbolicLink`만 거른다 (정적 확인), 하드링크는 통과 |
+| 전개 결과 (`%APPDATA%\Entry\temp`) | 경로 1,318 · 디렉터리 2,242 · 고유 inode 1,258 · 실 사용 46,805,608 bytes · `nlink>1` 경로 64 (inode 그룹 4) = **추가 링크 항목 60** |
+| 확장자 | png 1,246 · mp3 71 · json 1 |
+| 프로필 잔여물 | 가져오기는 `uploads\<id>\temp`로 풀고 → `%APPDATA%\Entry\temp`로 **이동**한다. `uploads`에 영구 추가되는 리소스는 없고 빈 디렉터리만 남는다 |
+
+**하드링크 60개는 가져오기에서 그대로 유지된다.** inode 단위로 세야 하며, `Get-ChildItem`이나 단순 walk는
+하드링크를 중복 집계해 용량이 부풀어 보인다. Node `fs.Stats.ino`는 float64라서 Windows 64비트 파일 ID에서
+정밀도를 잃고 inode가 충돌한다(1,258 대신 1,254로 보고) — 측정은 Python `os.stat()`로 한다.
+
+### A1a — 재저장 왕복
+
+편집기가 번들한 `node-tar`로 `saveProject`와 **같은 설정**(`gzip {level:6, memLevel:9}`, `portable:true`,
+`cwd` = userData, 엔트리 `['temp']`, 심볼릭 링크 제외)을 적용해 `temp`를 다시 포장했다.
+
+| 항목 | 결과 |
+|---|---|
+| 입력 | `aba9fd4eddba`, 36,443,259 bytes |
+| 출력 | `5b5d32540269`, 36,601,143 bytes |
+| `ent_package.py compare` | `identical: 1318 file SHA-256 hashes and 2243 directory paths and 60 hard links` |
+
+즉 **바이트는 다르지만 구조·내용·하드링크 60개는 전부 같다.** → KI-016 세 갈래 중 **"60 유지"**.
+
+제약: 이 포장은 편집기의 pack 경로를 그대로 재현한 것이지 **편집기 UI의 "작품 저장하기"를 거친 것이 아니다.**
+따라서 `changeObjectsPath(toExternal)` + `JSON.stringify`로 `project.json`이 재작성되는 경로는 검증되지 않았다.
+리소스와 링크 처리는 확정, `project.json` 정규화 차이는 미확정이다.
+
+### A2 / A3
+
+**미실행.** 장면·오브젝트 개수(A2)와 장면별 mp3 재생(A3)은 화면을 봐야 한다. 이 세션에는 GUI 조작·캡처 수단이
+없었다. `temp`에 mp3가 71개 들어 있고 하드링크 그룹이 4개로 유지된 것까지는 확인됐으므로, A3의 전제인
+"장면별 MusicService가 같은 mp3를 공유한다"는 구조는 깨지지 않았다.
+
+### 가져오기 신뢰성 — 환경 제약 (숨기지 않고 기록)
+
+실행 8회 중 **가져오기까지 도달한 것은 2회뿐**이다 (성공 1, 실패 1). 나머지 6회는 `loadProject` 자체에
+도달하지 않았다. 좀비 `Entry.exe` 프로세스(`HasExited=True`인데 WMI에 남음)가 Electron의
+single-instance lock을 쥐고 있어 새 인스턴스가 조용히 종료되는 경우를 확인했고, `--user-data-dir`로
+프로필을 분리해 우회했다. 그래도 프로세스가 살아 있는데 로그에 아무것도 남기지 않는 실행이 있었다.
+업데이트 확인이 `hasNewVersion: true (2.1.37)`를 반환하므로 모달 대화상자가 떠 있었을 가능성이 있으나,
+화면을 볼 수 없어 **원인 미확정**이다. 환경 문제이지 아카이브 문제는 아니다 — 같은 파일이 실행 4회차에
+문제없이 열렸다.
+
+### 제품 결함 (엔트리 오프라인 2.1.28, 아카이브와 무관)
+
+1. **가져오기가 `moveSync`에서 실패할 수 있다.** 실행 1회차에서
+   `moveFile to …\uploads\<id>\temp to …\Entry\temp` 직후 `loadProject failed`. `loadProject`는
+   `removeDirectoryRecursive(userData/temp)` 직후 `fs-extra.moveSync(..., {overwrite:true})`를 호출한다.
+   같은 `moveSync`를 외부에서 동일 인자로 재현하면 성공하므로 **비결정적 실패**다 (잔여 핸들·타이밍 의심).
+2. **실제 오류가 로그에 남지 않는다.** `ipcMainHelper`가 `m.error("loadProject failed, ${e.message}")`로
+   작은따옴표 아닌 **쌍따옴표 리터럴**을 쓴다. 템플릿 리터럴이 아니라서 `${e.message}`가 그대로 출력되고
+   원인을 알 수 없다. 1번의 진단이 불가능한 이유가 이것이다.
+
+두 건 모두 상용 엔트리 오프라인의 문제이고 이 저장소의 아카이브·도구와는 관계없다. 심볼릭 링크 권한
+오류는 이번 실행에서 **발생하지 않았다** (아카이브에 심볼릭 링크가 0개, 편집기도 심볼릭 링크만 필터).
+
+### 최상위 `user` / `nickname`
+
+- `nickname`은 **최상위 키로 존재하지 않는다.** `privacy/policy.json`의 `nickname: keep`은 JSON 필드가
+  아니라 `get_nickname()` 블록 정책이다. 정리 대상이 없다.
+- `user`는 24자 계정 식별자로 존재한다 (`parent`, `origin`도 같은 계열). 제거본
+  (`user` 삭제, 36,443,198 bytes)을 만들어 두었으나 **가져오기 검증은 못 했다** — 위 신뢰성 제약으로
+  해당 시도들이 전부 `loadProject`에 도달하지 못했다. 따라서 `user` 제거 가부는 **여전히 미결**이고,
+  KI-017의 "`user` 제거 여부"는 열린 채로 둔다.
+
+### 해시 고정값 재현 실패 (별도 사안)
+
+고정된 `.ent` SHA-256이 이 호스트에서 재현되지 않는다.
+
+| 생성기 | 고정값 | 이번 출력 |
+|---|---|---|
+| `ent_privacy sanitize` | `0c4950d7d08d…` | `aba9fd4eddba…` |
+| `ent_sanitize.sanitize` | `ea9c25f07bbf…` | `dc8149861f4d…` |
+
+**내용은 정상이다**: `ent_privacy verify` 통과, `ent_package compare` 동일, 내부 tar도 두 생성기가
+같은 48,988,160 bytes. 차이는 gzip 컨테이너 바이트뿐이다. `privacy/policy.json`은 고정값을 정한 커밋
+(`4da428c`) 이후 변경이 없고, 생성기 변경분은 reader 강화뿐이다. 이 호스트의 CPython 3.14.2는
+`zlib 1.3.1.zlib-ng`를 쓰는데, 같은 내부 tar를 GNU gzip 1.14로 다시 압축하면 **세 번째 값**이 나온다.
+deflate 구현 차이가 유력하지만 비교용 stock-zlib 파이썬이 없어 **증명되지 않았다.**
+→ `.ent` gzip 바이트 대신 **내부 tar 다이제스트나 멤버별 해시로 고정**하는 편이 맞다.
+`patches/pipeline.json`과 `tools/ent_patch.py`는 AGENTS.md상 Codex 영역이므로 이슈로 전달한다.
+
+## 5. 결과 반영
 
 - `docs/RUNTIME_MATRIX.md`의 "실행 기록" 표에 날짜·실행자·대상 해시 앞 12자·환경(엔트리 오프라인 버전,
   Windows 버전)을 한 줄 추가하고, A1·A1a·A2·A3 칸을 `PASS`/`FAIL(KI-번호)`/`N/A`로 채운다.
@@ -137,7 +228,7 @@ python tools\ent_package.py compare .\HigraOS-Beta-v0.4.3e-public.ent .\reexport
     다시 검토해야 하므로 리드 판단이 필요하다.
 - 실패하거나 예상과 다르면 **값을 뺀** 오류 메시지와 구조 수치만 Issue #18에 남긴다.
 
-## 5. 이 절차로 확인되지 않는 것
+## 6. 이 절차로 확인되지 않는 것
 
 가져오기·저장만 본다. 셸 입력, 키보드, 음악 연속성, HGAI, 전화·문자 같은 동작 항목은
 `docs/RUNTIME_MATRIX.md`의 B–I 구간이고 별도 실행이 필요하다. A1이 통과해야 그 항목들을
