@@ -1,0 +1,86 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+<!-- 합성 데이터 전용 미리보기. back.png는 기존 backButton 그림이라 저장소에 넣지 않았다. -->
+body{margin:0;background:#ccc;font-family:"WenQuanYi Zen Hei",sans-serif}
+.s{position:relative;width:480px;height:270px;background:#fff;overflow:hidden;color:#203454;margin:8px;display:inline-block;vertical-align:top}
+.cap{position:absolute;left:0;top:0;font-size:10px;background:#203454;color:#fff;padding:1px 5px;opacity:.8}
+.t{position:absolute;left:0;right:0;text-align:center;font-weight:bold}
+.title{top:14px;font-size:20px}
+.tabs{position:absolute;top:44px;left:120px;width:240px;display:flex;justify-content:space-between;font-size:13px;font-weight:bold}
+.tabs span{width:76px;text-align:center;padding:3px 0;border-radius:12px;color:#8a97ab}
+.tabs .on{background:#203454;color:#fff}
+.row{position:absolute;left:110px;width:260px;height:34px;border-bottom:1px solid #e3e8ef;font-size:15px;display:flex;align-items:center;justify-content:space-between}
+.row b{font-size:15px}.row small{color:#8a97ab;font-size:12px;font-weight:normal}
+.ic{position:absolute;width:52px;height:52px}
+.back{position:absolute;right:15px;bottom:15px;width:30px;height:30px}
+.key{position:absolute;width:44px;height:28px;font-size:17px;font-weight:bold;text-align:center;line-height:28px;border-radius:14px;background:#f1f5fa}
+.num{top:52px;font-size:22px;letter-spacing:2px}
+.big{font-size:24px}.sub{font-size:14px;color:#5b6b82;font-weight:normal}
+.bub{position:absolute;max-width:230px;font-size:13px;padding:5px 10px;border-radius:12px;line-height:17px}
+.in{left:30px;background:#f1f5fa;color:#203454}
+.out{right:30px;background:#203454;color:#fff}
+.sel{outline:2px solid #eb4034}
+.bar{position:absolute;left:30px;right:80px;bottom:14px;height:30px;border-radius:15px;background:#f1f5fa;color:#8a97ab;font-size:13px;line-height:30px;padding-left:14px}
+.badge{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:#eb4034;color:#fff;font-size:11px;text-align:center;line-height:18px;margin-left:6px}
+.pill{position:absolute;font-size:12px;font-weight:bold;padding:3px 10px;border-radius:12px}
+.ring{position:absolute;border-radius:50%;border:3px solid #34c759}
+</style></head><body>
+<!-- 1 contacts -->
+<div class="s" id="p1"><span class="cap">전화 · 연락처</span><div class="t title">전화</div>
+<div class="tabs"><span class="on">연락처</span><span>키패드</span><span>최근</span></div>
+<div class="row" style="top:76px"><b>가상 안내</b><small>001</small></div>
+<div class="row" style="top:112px"><b>가상 테스트</b><small>002</small></div>
+<div class="t sub" style="top:166px;font-size:12px">이름을 누르면 바로 전화를 걸어요</div>
+<img class="back" src="../../assets/comm-ui/back.png"></div>
+<!-- 2 keypad -->
+<div class="s" id="p2"><span class="cap">전화 · 키패드</span><div class="t title">전화</div>
+<div class="tabs"><span>연락처</span><span class="on">키패드</span><span>최근</span></div>
+<div class="t num" style="top:74px">0 0 2</div>
+<script>
+const k=["1","2","3","4","5","6","7","8","9","⌫","0","×"];k.forEach((c,i)=>{const d=document.createElement("div");d.className="key";d.textContent=c;d.style.left=(166+(i%3)*52)+"px";d.style.top=(104+Math.floor(i/3)*32)+"px";document.currentScript.parentNode.appendChild(d)});
+</script>
+<img class="ic" src="../../assets/comm-ui/call_accept.png" style="left:340px;top:150px;width:46px;height:46px">
+<img class="back" src="../../assets/comm-ui/back.png"></div>
+<!-- 3 recent -->
+<div class="s" id="p3"><span class="cap">전화 · 최근</span><div class="t title">전화</div>
+<div class="tabs"><span>연락처</span><span>키패드</span><span class="on">최근</span></div>
+<div class="row" style="top:76px"><b>가상 안내</b><small>발신 · 0:42</small></div>
+<div class="row" style="top:112px"><b style="color:#eb4034">가상 테스트</b><small>부재중</small></div>
+<div class="row" style="top:148px"><b>가상 테스트</b><small>수신 · 1:05</small></div>
+<img class="back" src="../../assets/comm-ui/back.png"></div>
+<!-- 4 dialing -->
+<div class="s" id="p4"><span class="cap">전화 · 발신 중</span>
+<div class="t big" style="top:62px">가상 안내</div><div class="t sub" style="top:98px">전화를 거는 중…</div>
+<img class="ic" src="../../assets/comm-ui/call_end.png" style="left:214px;top:170px"></div>
+<!-- 5 incoming -->
+<div class="s" id="p5"><span class="cap">전화 · 수신</span>
+<div class="t big" style="top:62px">가상 테스트</div><div class="t sub" style="top:98px">수신 전화</div>
+<div class="ring" style="left:136px;top:158px;width:70px;height:70px;opacity:.35"></div>
+<img class="ic" src="../../assets/comm-ui/call_accept.png" style="left:145px;top:167px">
+<img class="ic" src="../../assets/comm-ui/call_end.png" style="left:283px;top:167px"></div>
+<!-- 6 connected -->
+<div class="s" id="p6"><span class="cap">전화 · 통화 중</span>
+<div class="t big" style="top:62px">가상 테스트</div><div class="t sub" style="top:98px">통화 중 · 00:12</div>
+<img class="ic" src="../../assets/comm-ui/call_end.png" style="left:214px;top:170px">
+<img class="back" src="../../assets/comm-ui/back.png"></div>
+<!-- 7 conversations -->
+<div class="s" id="p7"><span class="cap">문자 · 대화 목록</span><div class="t title">문자</div>
+<div class="row" style="top:56px;height:44px"><span><b>가상 안내</b><span class="badge">1</span><br><small>HigraOS 메시지에 오신 것을…</small></span><small>방금</small></div>
+<div class="row" style="top:102px;height:44px"><span><b>가상 테스트</b><br><small>대화가 없어요</small></span><small></small></div>
+<img class="back" src="../../assets/comm-ui/back.png"></div>
+<!-- 8 chat -->
+<div class="s" id="p8"><span class="cap">문자 · 대화</span><div class="t title" style="font-size:17px">‹ 가상 테스트</div>
+<div class="bub in" style="top:48px">안녕하세요, 테스트 메시지예요.</div>
+<div class="bub out" style="top:80px">확인했어요!</div>
+<div class="bub in" style="top:112px">내일 다시 연락할게요.</div>
+<div class="bub out" style="top:144px">좋아요!</div>
+<div class="pill" style="right:10px;top:46px;color:#8a97ab">▲</div><div class="pill" style="right:10px;top:176px;color:#8a97ab">▼</div>
+<div class="bar">메시지 입력…</div><img class="ic" src="../../assets/comm-ui/send.png" style="right:30px;bottom:10px;width:38px;height:38px"></div>
+<!-- 9 selected -->
+<div class="s" id="p9"><span class="cap">문자 · 메시지 선택</span><div class="t title" style="font-size:17px">‹ 가상 테스트</div>
+<div class="bub in" style="top:48px">안녕하세요, 테스트 메시지예요.</div>
+<div class="bub out sel" style="top:80px">확인했어요!</div>
+<div class="bub in" style="top:112px">내일 다시 연락할게요.</div>
+<div class="bub out" style="top:144px">좋아요!</div>
+<div class="pill" style="left:178px;top:186px;background:#eb4034;color:#fff">삭제</div><div class="pill" style="left:246px;top:186px;background:#f1f5fa">취소</div>
+<div class="bar" style="opacity:.4">메시지 입력…</div><img class="ic" src="../../assets/comm-ui/send.png" style="right:30px;bottom:10px;width:38px;height:38px;opacity:.4"></div>
+</body></html>

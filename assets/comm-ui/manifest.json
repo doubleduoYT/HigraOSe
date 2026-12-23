@@ -1,0 +1,132 @@
+{
+  "pictures": {
+    "key_1": {
+      "source": "key_1.png",
+      "filename": "eade63ed8181cec1e95a5291526fde96",
+      "sha256": "eade63ed8181cec1e95a5291526fde96593e581393d120f5e49dfb2ef4103972",
+      "bytes": 784,
+      "width": 208,
+      "height": 96
+    },
+    "key_2": {
+      "source": "key_2.png",
+      "filename": "faedf83ac4076fc4f8a1037f4ab6333c",
+      "sha256": "faedf83ac4076fc4f8a1037f4ab6333c154a76d1f6f6019616a74dfd5d5a2b06",
+      "bytes": 1487,
+      "width": 208,
+      "height": 96
+    },
+    "key_3": {
+      "source": "key_3.png",
+      "filename": "ba8260df7256e0be68ef442d6c81d06b",
+      "sha256": "ba8260df7256e0be68ef442d6c81d06b46ef5c3c553cf40d1c263d9eaf2ff50a",
+      "bytes": 1650,
+      "width": 208,
+      "height": 96
+    },
+    "key_4": {
+      "source": "key_4.png",
+      "filename": "6ce437563b066e03164e1db3406932d7",
+      "sha256": "6ce437563b066e03164e1db3406932d7343cee6159e462edc888b4e21ad62136",
+      "bytes": 1096,
+      "width": 208,
+      "height": 96
+    },
+    "key_5": {
+      "source": "key_5.png",
+      "filename": "4664a77f1bf5f1ceccd60898fe58299e",
+      "sha256": "4664a77f1bf5f1ceccd60898fe58299e53c5d7f648168bd74e5ad432505d74fe",
+      "bytes": 1407,
+      "width": 208,
+      "height": 96
+    },
+    "key_6": {
+      "source": "key_6.png",
+      "filename": "0fa9773954ad098cff3abe88f0a79832",
+      "sha256": "0fa9773954ad098cff3abe88f0a7983243efefa1f8b919f851a5dbc01853d8e6",
+      "bytes": 1802,
+      "width": 208,
+      "height": 96
+    },
+    "key_7": {
+      "source": "key_7.png",
+      "filename": "61e2b967dc3a3d546ac8a65b39c44dbb",
+      "sha256": "61e2b967dc3a3d546ac8a65b39c44dbb9e51084feb804c2b4e8a82d02399891a",
+      "bytes": 1175,
+      "width": 208,
+      "height": 96
+    },
+    "key_8": {
+      "source": "key_8.png",
+      "filename": "e7edf864f58b23e3f93991354fb3bccb",
+      "sha256": "e7edf864f58b23e3f93991354fb3bccb4e19d6c634fd883a93e0d7cb75a1e491",
+      "bytes": 1894,
+      "width": 208,
+      "height": 96
+    },
+    "key_9": {
+      "source": "key_9.png",
+      "filename": "9f33b9804a7d5c763329cf1bf0cbe2b6",
+      "sha256": "9f33b9804a7d5c763329cf1bf0cbe2b6d1fdde3eed064f6035355e7c99743f64",
+      "bytes": 1840,
+      "width": 208,
+      "height": 96
+    },
+    "key_0": {
+      "source": "key_0.png",
+      "filename": "4934c1b27758232f90a5d46e305766d0",
+      "sha256": "4934c1b27758232f90a5d46e305766d03c0553e517770a7c9dceb8cf137fe02b",
+      "bytes": 1742,
+      "width": 208,
+      "height": 96
+    },
+    "key_back": {
+      "source": "key_back.png",
+      "filename": "d86ca477c8952f9aa8ea73b52380fe65",
+      "sha256": "d86ca477c8952f9aa8ea73b52380fe65bd3f27d432d1cb7cf5729008cd021fdd",
+      "bytes": 1448,
+      "width": 208,
+      "height": 96
+    },
+    "key_clear": {
+      "source": "key_clear.png",
+      "filename": "cc85fa449e52d4d410cff121d7d9c409",
+      "sha256": "cc85fa449e52d4d410cff121d7d9c4099fe4377a5189030928ab8ea42b61c6d6",
+      "bytes": 1303,
+      "width": 208,
+      "height": 96
+    },
+    "call_accept": {
+      "source": "call_accept.png",
+      "filename": "36579a53a441a95c58020784da48f139",
+      "sha256": "36579a53a441a95c58020784da48f13936766ec3f8d049993abe20dd0c4e0991",
+      "bytes": 14960,
+      "width": 256,
+      "height": 256
+    },
+    "call_end": {
+      "source": "call_end.png",
+      "filename": "fe2d92206e062428ed5b48d5ec6cc744",
+      "sha256": "fe2d92206e062428ed5b48d5ec6cc74403037fe9d64bf517e949f137d70059a5",
+      "bytes": 13667,
+      "width": 256,
+      "height": 256
+    },
+    "call_ring": {
+      "source": "call_ring.png",
+      "filename": "aea3e8a824a77c878e463ad77590092f",
+      "sha256": "aea3e8a824a77c878e463ad77590092ff731adb4b1a446606938e5970c6544f9",
+      "bytes": 16147,
+      "width": 256,
+      "height": 256
+    },
+    "send": {
+      "source": "send.png",
+      "filename": "6b70c255a7efdbe2c5be87b9c702a3bc",
+      "sha256": "6b70c255a7efdbe2c5be87b9c702a3bcea30201a9d4b4d0108b4d7174d344b93",
+      "bytes": 10734,
+      "width": 256,
+      "height": 256
+    }
+  }
+}
