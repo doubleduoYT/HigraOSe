@@ -283,12 +283,18 @@ class Window:
         return b.guard(b.state("활성 창", closing_app), b.set("활성 창", 0),
                        b.set("창 층 대상", 0), *candidates)
 
+    def acquire_manager(self) -> list[dict]:
+        b = self.b
+        return [b.block("wait_until_true", b.state("창 관리 중", 0), None),
+                b.set("창 관리 중", 1)]
+
+    def release_manager(self) -> dict:
+        return self.b.set("창 관리 중", 0)
+
     def manager_threads(self, apps: list[int], layers: list[float]) -> list[list[dict]]:
         """apps: 이 단계까지 창이 된 앱. layers: 층 올리기에 쓸 층 값(작은 것부터)."""
         b = self.b
         threads = []
-        lock_on = lambda: [b.block("wait_until_true", b.state("창 관리 중", 0), None), b.set("창 관리 중", 1)]  # noqa: E731
-        lock_off = lambda: [b.set("창 관리 중", 0)]  # noqa: E731
         for a in apps:
             fx, fy, fs = FLOAT[a]
 
@@ -306,22 +312,22 @@ class Window:
                      self.set_item("창 열림", a, 1), self.cast("창 보이기", wait=True), self.cast("앱 열기", a)]
             restore = self.shift(a, -OFFSTAGE) + [self.set_item("창 열림", a, 1)]
             open_body = [b.guard(self.state_is(a, 0), *start), b.guard(self.state_is(a, 2), *restore)]
-            threads.append([self.on("창 열기", a)] + lock_on() + open_body + raise_() + lock_off())
+            threads.append([self.on("창 열기", a)] + self.acquire_manager() + open_body + raise_() + [self.release_manager()])
             # 앞으로 (열린 창만)
-            threads.append([self.on("창 앞으로", a)] + lock_on() +
+            threads.append([self.on("창 앞으로", a)] + self.acquire_manager() +
                            [b.guard(b.both(self.state_is(a, 1), b.compare(b.get("활성 창"), "NOT_EQUAL", a)), *raise_())]
-                           + lock_off())
+                           + [self.release_manager()])
             # 닫기: 앱 내용 숨기고 반복 종료(창 열림 0), 틀 숨김
-            threads.append([self.on("창 닫기", a)] + lock_on() +
+            threads.append([self.on("창 닫기", a)] + self.acquire_manager() +
                            [b.guard(self.is_open(a),
                                     *[b.guard(self.state_is(a, 2), *self.shift(a, -OFFSTAGE))],
                                     self.set_item("창 열림", a, 0), self.cast("앱 닫기", a, wait=True),
                                     self.cast("창 보이기", wait=True)),
-                            self.restore_focus(a, apps)] + lock_off())
+                            self.restore_focus(a, apps)] + [self.release_manager()])
             # 최소화: 무대 밖으로 (앱은 계속 돈다)
-            threads.append([self.on("창 최소화", a)] + lock_on() +
+            threads.append([self.on("창 최소화", a)] + self.acquire_manager() +
                            [b.guard(self.state_is(a, 1), *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
-                            self.restore_focus(a, apps)] + lock_off())
+                            self.restore_focus(a, apps)] + [self.release_manager()])
         return threads
 
     def manager_init(self) -> list[dict]:
@@ -408,7 +414,11 @@ class Frame:
                    b.set("창 이동 dy", b.calc(b.get("드래그 y"), "MINUS", w.origin("y", a))),
                    w.set_item("창 x", a, b.get("드래그 x")), w.set_item("창 y", a, b.get("드래그 y")),
                    b.set("창 이동 대상", a), w.cast("창 이동", wait=True)])
-        loop = b.block("repeat_while_true", b.block("is_object_clicked", None), "while", None, bodies=(step,))
+        # Recheck the gesture after waiting for other window operations.
+        held = b.block("is_object_clicked", None)
+        update = b.guard(b.both(w.state_is(a, 1), b.block("is_object_clicked", None)), *step)
+        serialized = [*w.acquire_manager(), update, w.release_manager()]
+        loop = b.block("repeat_while_true", held, "while", None, bodies=(serialized,))
         return [b.guard(b.both(b.state("창 모드", 0), w.state_is(a, 1)),
                         b.set("드래그 dx", b.calc(mx(), "MINUS", w.origin("x", a))),
                         b.set("드래그 dy", b.calc(my(), "MINUS", w.origin("y", a))),
