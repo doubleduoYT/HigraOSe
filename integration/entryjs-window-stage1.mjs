@@ -35,6 +35,9 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
       Number(Entry.variableContainer.getList(id).getArray()[app - 1]?.data) === expected,
     { id: variable(name), app, expected }, { timeout: 12_000 });
   }
+  const slot = (name, app) => page.evaluate(({ id, app }) =>
+    Number(Entry.variableContainer.getList(id).getArray()[app - 1]?.data),
+  { id: variable(name), app });
   async function center(id) {
     await page.waitForFunction((id) => Entry.container.getObject(id)?.entity?.getVisible(),
       id, { timeout: 8_000 });
@@ -106,6 +109,7 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
     } finally {
       await session.detach();
     }
+    await page.waitForTimeout(150);
     await expectSlot("창 x", SHELL, 0);
     await expectSlot("창 y", SHELL, 0);
     await press(shellScreen);
@@ -150,9 +154,11 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
     // Wait for the native key queue to settle and confirm the inactive shell received no text.
     await page.waitForTimeout(250);
     assert.equal(String((await values(["셸 입력줄"]))[0]), "");
+    const generation = await slot("창 세대", SHELL);
     await press(shellDock);
     await expectScalar("활성 창", SHELL);
     await ahead(body, probeTitle);
+    assert.equal(await slot("창 세대", SHELL), generation, "Focusing the open shell restarted it");
     await ahead(title, body);
     await page.keyboard.type("pwd");
     await expectScalar("셸 입력줄", "pwd");
@@ -168,6 +174,7 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
   await expectScalar("활성 창", SHELL);
   await press(close);
   await expectSlot("창 열림", SHELL, 0);
+  await expectScalar("활성 창", mobile ? 0 : probe);
   await page.waitForFunction((id) => !Entry.container.getObject(id).entity.getVisible(), shellScreen);
   console.log(`PASS stage 1 window lifecycle and ${mobile ? "touch fullscreen" : "drag, z-order and shell input"}`);
 }
