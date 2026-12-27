@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 ID = "v047-welcome-guest-greeting"
 ISSUE = 19
+NATIVE_NAMES = True  # v0.4.7e의 실제 오브젝트 이름 사용
 TITLE = "새 welcome: 빈·공백 닉네임은 Guest 인사"
 
 GREETING_IF = "0dzi667k"

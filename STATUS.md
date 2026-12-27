@@ -14,3 +14,5 @@
 2026-12-06 — Codex independently reproduced the frozen UT3 integration build (`579525a`) and its three pinned stage hashes. The separate [pointer candidate in PR #45](https://github.com/doubleduoYT/HigraOSe/pull/45) passed desktop and mobile-viewport Chromium pointer checks and the grouped EntryJS regressions. [PR #46](https://github.com/doubleduoYT/HigraOSe/pull/46) hardens the delivery verifier against duplicate UI picture destinations. Both await cross-review and the lead's decision. Physical input, audible sound, and official Entry Offline import/re-save remain open.
 
 2026-12-27 — Claude: HigraOS Beta v0.4.7e (원본 sha256 `3f555a68…78f5`) 정적 검토 후 부팅·인사 수정 3건을 `patches/v0.4.7e/`에 추가(v0.4.3e 파이프라인과 분리). `privacy/policy.json`에 v0.4.7e 항목(accList, Ban list 비움) 추가, `ent_patch.py`에 오브젝트 안 검색 `find_in`과 입력에 이미 있던 블록 ID 중복 허용 추가. 엔트리 실행 확인 전. 남은 결정 사항은 patches/v0.4.7e/README.md.
+
+2026-12-27 — Claude: 기준 버전 이전 1단계. v0.4.3e 패치 25개 + v0.4.7e 수정 4개를 v0.4.7e 정리본에 적용하는 파이프라인 `patches/v0.4.7e/pipeline.json` 추가(기존 패치 파일 변경 없음, 002는 503이 대신함). 후보 17개 정적 검사 통과, v0.4.3e 파이프라인 결과는 변경 전과 바이트 단위로 같음. 엔트리 런타임 확인과 기준 버전 공식 전환 결정은 남음: docs/V047_MIGRATION.md.

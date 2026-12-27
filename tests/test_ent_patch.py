@@ -220,6 +220,51 @@ class PatchToolTest(unittest.TestCase):
             ent_patch.check_integrity(p, dups)
 
 
+    def test_legacy_scene_and_aliases(self):
+        """v0.4.7e 방식: 예전 장면 복사본은 뒤로 미루고, 바뀐 오브젝트 이름은 별칭으로 맞춘다."""
+        p = project()
+        p["scenes"].append({"id": "sc3", "name": "mainL"})
+        p["objects"].append({"id": "o3", "name": "bot", "scene": "sc3", "script": p["objects"][0]["script"]})
+        p["objects"][0]["name"] = "bot1"
+        cfg = {"legacy_scenes": ["mainL"], "aliases": {"main › bot1": "main › bot"}}
+        ent_patch.check_baseline(p, cfg)
+        ctx = ent_patch.Context(p, "t", frozenset(cfg["legacy_scenes"]), cfg["aliases"])
+        b, _, _, s = ctx.find("go", "start_scene")
+        self.assertEqual(s.label, "main › bot")      # 별칭 이름
+        self.assertIs(s.owner, p["objects"][0])     # 예전 장면(mainL)이 아닌 새 오브젝트
+        self.assertEqual(ctx.object("main", "bot").owner["id"], "o1")
+        native = ent_patch.Context(p, "t", frozenset(cfg["legacy_scenes"]))
+        self.assertEqual(native.object("main", "bot1").owner["id"], "o1")
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_baseline(p, {"legacy_scenes": [], "aliases": {"main › nope": "main › x"}})
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_baseline(p, {"legacy_scenes": [], "aliases": {"main › bot1": "lock › other"}})
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_baseline(p, {"legacy_scenes": ["nope"], "aliases": {}})
+
+    def test_native_names_module_skips_aliases(self):
+        p = project()
+        p["objects"][0]["name"] = "bot1"
+        seen = []
+
+        class Base:
+            ID, ISSUE, TITLE = "base", 0, "t"
+
+            @staticmethod
+            def apply(ctx):
+                seen.append(ctx.object("main", "bot").label)
+
+        class Native(Base):
+            ID, NATIVE_NAMES = "native", True
+
+            @staticmethod
+            def apply(ctx):
+                seen.append(ctx.object("main", "bot1").label)
+
+        ent_patch.apply_patches(p, [Base, Native], frozenset(), {"main › bot1": "main › bot"})
+        self.assertEqual(seen, ["main › bot", "main › bot1"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -1,0 +1,10 @@
+{
+  "note": "v0.4.3e 패치를 v0.4.7e 정리본에 적용할 때 쓰는 대응표. 오브젝트 블록 ID는 같고 이름만 바뀐 것만 적는다.",
+  "input_sha256": "8a2b8d938983d946beb52c8a577948bc0a966d3c2cb9572fb1690d41f174f314",
+  "legacy_scenes": ["bootL", "welcomeL"],
+  "aliases": {
+    "boot › bg4": "boot › bg",
+    "boot › (1)엔트리봇1": "boot › (1)엔트리봇",
+    "welcomeL › startButton": "welcome › startButton"
+  }
+}

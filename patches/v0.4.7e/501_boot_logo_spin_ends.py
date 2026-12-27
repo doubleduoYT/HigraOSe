@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 ID = "v047-boot-logo-spin-ends"
 ISSUE = 0
+NATIVE_NAMES = True  # v0.4.7e의 실제 오브젝트 이름 사용
 TITLE = "boot 로고 회전 반복이 0.5도 미만에서 끝나고 0도로 맞춤"
 
 LOOP = "taal"

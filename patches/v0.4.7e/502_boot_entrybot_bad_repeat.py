@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 ID = "v047-boot-entrybot-bad-repeat"
 ISSUE = 0
+NATIVE_NAMES = True  # v0.4.7e의 실제 오브젝트 이름 사용
 TITLE = "boot 엔트리봇: 횟수가 신호 ID(9orn)인 반복 블록 삭제"
 
 BAD = "t9fi"
