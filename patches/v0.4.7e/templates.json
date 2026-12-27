@@ -1,0 +1,7 @@
+{
+  "note": "v0.4.7e에 없는 블록 종류의 형식. HG OS 2 Beta v2.0.6(DoubDu 프로젝트) 정리본 sha256 253fbfc23e625358bc4671208ffdac2a1594618aa0d87535ef1e83ae582f716b의 블록을 그대로 옮김(id만 원본 값). 데이터 없음.",
+  "blocks": {
+    "change_object_index": {"id": "pcom", "x": 0, "y": 0, "type": "change_object_index", "params": ["FORWARD", null], "statements": [], "movable": null, "deletable": 1, "emphasized": false, "readOnly": null, "copyable": true, "assemble": true, "extensions": []},
+    "delete_clone": {"id": "9bva", "x": 0, "y": 0, "type": "delete_clone", "params": [null], "statements": [], "movable": null, "deletable": 1, "emphasized": false, "readOnly": null, "copyable": true, "assemble": true, "extensions": []}
+  }
+}

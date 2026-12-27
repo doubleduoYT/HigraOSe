@@ -342,6 +342,40 @@ class Context:
                          "block": obj["id"], "detail": f"from {scene} › {name}"})
         return script
 
+    def move_object(self, scene: str, name: str, dest_scene: str, *, new_name: str | None = None,
+                    before: str | None = None, transform=None) -> Script:
+        """오브젝트를 ID 그대로 다른 장면으로 옮긴다. 다른 스크립트의 오브젝트 참조는 그대로 유효하다.
+
+        before: dest_scene 안에서 이 이름의 오브젝트 바로 앞. 없으면 장면의 마지막 오브젝트 뒤.
+        transform(entity): entity를 고치는 함수 (창 좌표로 옮길 때).
+        """
+        script = self.object(scene, name)
+        obj = script.owner
+        dest_id = self.scene_id(dest_scene)
+        new_name = new_name or name
+        self.expect(not any(o["scene"] == dest_id and o["name"] == new_name for o in self.project["objects"]),
+                    f"{dest_scene} › {new_name} 이미 있음")
+        objs = self.project["objects"]
+        objs.remove(obj)
+        in_scene = [i for i, o in enumerate(objs) if o["scene"] == dest_id]
+        self.expect(bool(in_scene), f"장면 {dest_scene}에 오브젝트가 없음")
+        if before is not None:
+            hits = [i for i in in_scene if objs[i]["name"] == before]
+            self.expect(len(hits) == 1, f"{dest_scene} › {before}: {len(hits)}개")
+            pos = hits[0]
+        else:
+            pos = in_scene[-1] + 1
+        obj["scene"] = dest_id
+        obj["name"] = new_name
+        if transform is not None:
+            transform(obj["entity"])
+        objs.insert(pos, obj)
+        script.label = f"{dest_scene} › {new_name}"
+        script.dirty = True
+        self.log.append({"patch": self.patch_id, "where": script.label, "action": "move_object",
+                         "block": obj["id"], "detail": f"from {scene} › {name}"})
+        return script
+
     def add_thread(self, script: Script, blocks: list[dict]) -> None:
         self.expect(bool(blocks) and (blocks[0]["type"].startswith("when_") or blocks[0]["type"] in
                                       ("mouse_clicked", "mouse_click_cancled")), "스레드는 이벤트 블록으로 시작해야 함")

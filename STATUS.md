@@ -20,3 +20,5 @@
 2026-12-27 — Claude: DoubDu 메모(boot › HGLogo)대로 MusicService 제거는 내보내기 용량 때문의 임시 조치라, 패치 505가 파이프라인 결과에만 15개 장면(새 boot·welcome 포함)에 다시 넣음(스크립트 해시 v0.4.3e와 같음, 소리 파일 공유로 +77 KB).
 
 2026-12-27 — Claude: 다음 개발 방향 제안 docs/WINDOWED_UI_PLAN.md (장면별 앱 → 한 장면 플로팅 창 UI, 단계 0–5). 계획만 있고 구현 없음. 결정 대기.
+
+2026-12-27 — Claude: 창 UI 1단계(셸 창) 패치 601·602와 docs/WINDOW_SPEC.md v2. home을 데스크톱으로, 셸을 떠 있는 창으로(모바일은 전체 화면). 정적 검사 통과, 런타임 확인 전. 도구: ent_patch move_object 추가(#60 일부).
