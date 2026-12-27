@@ -225,6 +225,25 @@ class PatchToolTest(unittest.TestCase):
         with self.assertRaises(ent_patch.PatchError):
             self.ctx.template("unknown_block")
 
+    def test_external_template_drops_source_params_and_checks_hash(self):
+        from unittest.mock import patch
+
+        source = Path("synthetic-template.ent")
+        original = blk("front", "change_object_index", ["FRONT", None])
+        fixture = project()
+        fixture["objects"][0]["script"] = json.dumps([[original]])
+        with patch.object(ent_privacy, "sha256_file", return_value="wrong"):
+            with self.assertRaisesRegex(ent_patch.PatchError, "SHA-256"):
+                self.ctx.template("change_object_index", source=source)
+        with patch.object(ent_privacy, "sha256_file", return_value=ent_patch.WINDOW_TEMPLATE_SHA256), \
+             patch.object(ent_privacy, "read_project_bytes", return_value=json.dumps(fixture).encode()) as read:
+            first = self.ctx.template("change_object_index", source=source)
+            second = self.ctx.template("change_object_index", source=source)
+            read.assert_called_once_with(source)
+        self.assertEqual(first["params"], [None, None])
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertNotEqual(first["id"], original["id"])
+
     def test_patch_modules_load(self):
         mods = ent_patch.load_patches()
         self.assertEqual(len({m.ID for m in mods}), len(mods))

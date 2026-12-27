@@ -33,6 +33,8 @@ import ent_privacy as P  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PATCH_DIR = ROOT / "patches"
 ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+WINDOW_TEMPLATE_SHA256 = "3cff1aee69d36255e8bfdf8792d321af93af12effa177700f1441608a4c5748b"
+WINDOW_TEMPLATE_TYPES = frozenset({"change_object_index", "delete_clone"})
 
 # Serialized dropdown slots from EntryJS's start, moving and calc blocks.
 OBJECT_REF_SLOTS = {
@@ -118,6 +120,7 @@ class Context:
             self.scripts.append(Script(o, "script", aliases.get(label, label)))
         for f in project.get("functions", []):
             self.scripts.append(Script(f, "content", f"func_{f['id']}"))
+        self._window_templates: dict[Path, dict[str, dict]] = {}
         self._counter = 0
         self.log: list[dict] = []
         self._ids = self._all_ids()
@@ -201,14 +204,37 @@ class Context:
                 self._ids.add(nid)
                 return nid
 
-    def template(self, kind: str) -> dict:
-        """Return a fresh copy of an existing native block of this type."""
+    def template(self, kind: str, *, source: Path | None = None) -> dict:
+        """Copy a native block from the project or import a pinned HG OS 2 block shape."""
+        if source is not None:
+            return self._window_template(kind, Path(source))
         for script in self.scripts:
             for thread in script.threads:
                 for block, _, _ in iter_blocks(thread):
                     if block["type"] == kind:
                         return self.clone(block)
         raise PatchError(f"프로젝트에 블록 템플릿이 없음: {kind}")
+
+    def _window_template(self, kind: str, source: Path) -> dict:
+        self.expect(kind in WINDOW_TEMPLATE_TYPES, f"외부 블록 템플릿으로 허용되지 않은 유형: {kind}")
+        if source not in self._window_templates:
+            self.expect(P.sha256_file(source) == WINDOW_TEMPLATE_SHA256, "HG OS 2 블록 원본 SHA-256이 다름")
+            project = P.loads_preserving(P.read_project_bytes(source))
+            shapes = {}
+            for obj in project["objects"]:
+                for thread in P.loads_preserving(obj["script"].encode("utf-8")):
+                    for block, _, _ in iter_blocks(thread):
+                        key = block["type"]
+                        if key in WINDOW_TEMPLATE_TYPES and key not in shapes and not block["statements"]:
+                            shape = copy.deepcopy(block)
+                            shape["params"] = [None] * len(block["params"])
+                            if "extensions" in shape:
+                                shape["extensions"] = []
+                            shapes[key] = shape
+            self._window_templates[source] = shapes
+        shapes = self._window_templates[source]
+        self.expect(kind in shapes, f"HG OS 2 원본에서 블록 템플릿을 찾을 수 없음: {kind}")
+        return self.clone(shapes[kind])
 
     def clone(self, block: dict) -> dict:
         """깊은 복사 + 블록마다 새 ID."""
