@@ -1,0 +1,417 @@
+"""창 UI 공용 코드 (docs/WINDOW_SPEC.md). 패치 모듈이 아니다(이름이 _로 시작).
+
+- 상태·신호 만들기 (§3·§4), 창 관리자 스레드 (§5), 앱 내용 변환 (§6), 창 부품 스레드.
+- 블록은 _communications.Blocks로 프로젝트의 기존 블록을 복제해 만든다. v0.4.7e에 없는 종류
+  (change_object_index)는 patches/v0.4.7e/templates.json(HG OS 2 v2.0.6의 블록 형식)에서 복제한다.
+"""
+from __future__ import annotations
+
+import copy
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from _communications import Blocks  # noqa: E402
+
+APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원"}
+APP_SCENES = {"shell": 1, "music": 2, "call": 3, "mesg": 4, "hgai1": 5, "hgai2": 5, "hgai3": 5,
+              "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7}
+# 떠 있는 창: (원점 x, 원점 y, 배율). 무대 480×270, 제목 표시줄 20은 원점 위쪽.
+FLOAT = {1: (0, -10, 0.8), 2: (-60, -5, 0.66), 3: (60, -5, 0.66), 4: (40, -15, 0.66),
+         5: (0, -10, 0.8), 6: (-40, -15, 0.66), 7: (0, 0, 0.5)}
+KEEP_SCENES = ("boot", "welcome", "lock", "poweroff")
+FRAME_TEMPLATE = ("call", "전화 수신 버튼")  # 배경색 있는 글상자 (UT3 phone-ui가 만든 버튼)
+TITLE_H = 20
+COLORS = {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e5484d", "min": "#5a6b86"}  # 장면 이동을 그대로 두는 곳
+
+LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대")
+VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
+        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중")
+GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동")
+PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기")
+VAR_TEMPLATE, LIST_TEMPLATE = "디버그 모드", "입력 버퍼"
+LAYER_TOP = 9
+OFFSTAGE = 1000  # 최소화: 창 원점을 무대 밖으로 옮긴다 (앱은 계속 돈다)
+
+
+class WBlocks(Blocks):
+    """블록 템플릿: 프로젝트에서 처음 나오는 같은 종류 블록 (바깥 블록만 복사, 자식은 새로 만든다)."""
+
+    def block(self, kind, *params, bodies=()):
+        from ent_patch import iter_blocks
+
+        if kind not in self.templates:
+            # _communications의 고정 템플릿 ID는 v0.4.3e 기준이라 v0.4.7e에 없을 수 있다. 같은 종류의 첫 블록을 쓴다.
+            template = next((blk for script in self.ctx.scripts for thread in script.threads
+                             for blk, _, _ in iter_blocks(thread) if blk["type"] == kind), None)
+            self.ctx.expect(template is not None, f"{kind} 템플릿이 프로젝트에 없음")
+            self.templates[kind] = template
+        template = self.templates[kind]
+        self.ctx.expect(len(template["params"]) == len(params), f"{kind} 파라미터 형태가 다름")
+        blk = dict(template)
+        blk.update(id=self.ctx.new_id(), params=list(params), statements=list(bodies))
+        return blk
+
+
+def msg_name(kind: str, app: int) -> str:
+    return f"{kind} {app}"
+
+
+class Window:
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.b = WBlocks(ctx)
+        self._front = None
+
+    # ---- 상태 -------------------------------------------------------------
+    def ensure_state(self) -> None:
+        """§3·§4 이름을 만든다. 이미 있으면 그대로 둔다(단계마다 불러도 됨)."""
+        names = {v["name"] for v in self.ctx.project["variables"]}
+        for name in LISTS:
+            if name not in names:
+                self.ctx.add_list(LIST_TEMPLATE, name, [0] * len(APPS))
+        for name in VARS:
+            if name not in names:
+                self.ctx.add_variable(VAR_TEMPLATE, name, 0)
+        have = {m["name"] for m in self.ctx.project.get("messages") or []}
+        for name in GLOBAL_MSGS + tuple(msg_name(k, a) for k in PER_APP_MSGS for a in APPS):
+            if name not in have:
+                self.ctx.add_message(name)
+
+    def msg(self, kind: str, app: int | None = None) -> str:
+        return self.ctx.message_id(kind if app is None else msg_name(kind, app))
+
+    # ---- 블록 조각 ---------------------------------------------------------
+    def list_id(self, name: str) -> str:
+        v = self.ctx.variable(name)
+        self.ctx.expect(v["variableType"] == "list", f"'{name}'이 리스트가 아님")
+        return v["id"]
+
+    def item(self, name: str, app) -> dict:
+        return self.b.block("value_of_index_from_list", None, self.list_id(name), None, self.b.atom(app), None)
+
+    def set_item(self, name: str, app, value) -> dict:
+        return self.b.block("change_value_list_index", self.list_id(name), self.b.atom(app), self.b.atom(value), None)
+
+    def is_open(self, app: int) -> dict:
+        """열림 또는 최소화 (창 열림 > 0). 앱 안 반복은 이 동안 계속 돈다."""
+        return self.b.compare(self.item("창 열림", app), "GREATER", 0)
+
+    def state_is(self, app: int, value: int) -> dict:
+        return self.b.compare(self.item("창 열림", app), "EQUAL", value)
+
+    def shift(self, app: int, dx) -> list[dict]:
+        """창 원점을 dx만큼 옮기고 모든 부품을 같이 옮긴다 (관리자 잠금 안에서만)."""
+        b = self.b
+        return [self.set_item("창 x", app, b.calc(self.item("창 x", app), "PLUS", dx)),
+                b.set("창 이동 대상", app), b.set("창 이동 dx", dx), b.set("창 이동 dy", 0),
+                self.cast("창 이동", wait=True)]
+
+    def cast(self, kind: str, app: int | None = None, wait: bool = False) -> dict:
+        return self.b.block("message_cast_wait" if wait else "message_cast", self.msg(kind, app), None)
+
+    def on(self, kind: str, app: int | None = None) -> dict:
+        return self.b.block("when_message_cast", None, self.msg(kind, app))
+
+    def front(self) -> dict:
+        if self._front is None:
+            self._front = extra_template("change_object_index")
+        blk = copy.deepcopy(self._front)
+        blk.update(id=self.ctx.new_id(), params=["FRONT", None], statements=[])
+        return blk
+
+    def origin(self, axis: str, app: int) -> dict:
+        return self.item("창 x" if axis == "x" else "창 y", app)
+
+    def to_stage(self, axis: str, app: int, local) -> dict:
+        """창 안 좌표 → 무대 좌표: 원점 + 배율 × 값."""
+        return self.b.calc(self.origin(axis, app), "PLUS", self.b.calc(self.item("창 배율", app), "MULTI", local))
+
+    def to_local(self, axis: str, app: int, stage) -> dict:
+        return self.b.calc(self.b.calc(stage, "MINUS", self.origin(axis, app)), "DIVIDE", self.item("창 배율", app))
+
+    def scaled(self, app: int, value) -> dict:
+        return self.b.calc(self.item("창 배율", app), "MULTI", value)
+
+    def unscaled(self, app: int, value) -> dict:
+        return self.b.calc(value, "DIVIDE", self.item("창 배율", app))
+
+    def focus(self, app: int) -> list[dict]:
+        return [self.cast("창 앞으로", app)]
+
+    # ---- 부품 스레드 --------------------------------------------------------
+    def part_threads(self, app: int, layer: float, *, move: bool = True, close_hides: bool = True) -> list[list[dict]]:
+        """모든 창 부품에 붙는 받기 스레드: 층 올리기, 창 이동, 앱 닫기(숨김)."""
+        b = self.b
+        threads = [[self.on("창 층 올리기"),
+                    b.guard(b.both(b.state("창 대상", app), b.compare(b.get("창 층 대상"), "EQUAL", str(layer))),
+                            self.front())]]
+        if move:
+            threads.append([self.on("창 이동"),
+                            b.guard(b.state("창 이동 대상", app),
+                                    b.block("move_x", b.get("창 이동 dx"), None),
+                                    b.block("move_y", b.get("창 이동 dy"), None))])
+        if close_hides:
+            threads.append([self.on("앱 닫기", app), b.block("hide", None)])
+        return threads
+
+    def add_first(self, script, thread: list[dict]) -> None:
+        """스레드를 오브젝트의 맨 앞에 넣는다. 같은 신호를 받는 다른 스레드보다 먼저 실행된다(EntryJS: 등록 순서)."""
+        self.ctx.add_thread(script, thread)
+        script.threads.insert(0, script.threads.pop())
+
+    def placement(self, app: int, entity: dict, size_now: float) -> list[dict]:
+        """앱 열기 때 원래 장면의 위치·크기·보이기를 창 좌표로 다시 놓는 스레드."""
+        b = self.b
+        body = [b.block("locate_xy", self.to_stage("x", app, b.number(_num(entity["x"]))),
+                        self.to_stage("y", app, b.number(_num(entity["y"]))), None),
+                b.block("set_scale_size", self.scaled(app, b.number(_num(size_now))), None),
+                b.block("show" if entity.get("visible", True) else "hide", None)]
+        return [self.on("앱 열기", app)] + body
+
+    # ---- 앱 내용 변환 (§6) ----------------------------------------------------
+    def transform(self, script, app: int, same_app: set[str], scene_ids: dict[str, str]) -> dict:
+        """script(옮긴 앱 오브젝트)의 모든 스레드를 §6 규칙으로 바꾼다. 바꾼 개수를 돌려준다."""
+        from ent_patch import iter_blocks
+
+        b = self.b
+        stats = {"scene_start": 0, "repeat_inf": 0, "start_scene": 0, "coord_write": 0, "coord_read": 0,
+                 "size": 0, "input_guard": 0, "click_focus": 0}
+        home = scene_ids["home"]
+        app_of_scene = {scene_ids[n]: a for n, a in APP_SCENES.items() if n in scene_ids}
+        keep = {scene_ids[n] for n in KEEP_SCENES if n in scene_ids}
+        new_threads = []
+        for th in script.threads:
+            if not th:
+                new_threads.append(th)
+                continue
+            # 1) 읽기 감싸기: 원래 블록만 모은 뒤 바꾼다 (새로 만든 블록을 다시 감싸지 않게)
+            reads = []
+            for blk, _, _ in iter_blocks(th):
+                for j, prm in enumerate(blk.get("params") or []):
+                    if not isinstance(prm, dict):
+                        continue
+                    t = prm.get("type")
+                    if t == "coordinate_object" and prm["params"][3] in ("x", "y", "size") and \
+                            (prm["params"][1] == "self" or prm["params"][1] in same_app):
+                        reads.append((blk, j, prm, prm["params"][3]))
+                    elif t == "coordinate_mouse" and prm["params"][1] in ("x", "y"):
+                        reads.append((blk, j, prm, "mouse_" + prm["params"][1]))
+            writes = [blk for blk, _, _ in iter_blocks(th)
+                      if blk["type"] in ("locate_x", "locate_y", "locate_xy", "locate_xy_time",
+                                         "move_x", "move_y", "set_scale_size", "change_scale_size")]
+            for blk, j, prm, kind in reads:
+                if kind == "size":
+                    blk["params"][j] = self.unscaled(app, prm)
+                else:
+                    blk["params"][j] = self.to_local(kind[-1], app, prm)
+                stats["coord_read"] += 1
+            # 2) 쓰기 감싸기
+            for blk in writes:
+                t, ps = blk["type"], blk["params"]
+                if t == "locate_x":
+                    ps[0] = self.to_stage("x", app, ps[0])
+                elif t == "locate_y":
+                    ps[0] = self.to_stage("y", app, ps[0])
+                elif t == "locate_xy":
+                    ps[0], ps[1] = self.to_stage("x", app, ps[0]), self.to_stage("y", app, ps[1])
+                elif t == "locate_xy_time":
+                    ps[1], ps[2] = self.to_stage("x", app, ps[1]), self.to_stage("y", app, ps[2])
+                elif t in ("move_x", "move_y", "change_scale_size", "set_scale_size"):
+                    ps[0] = self.scaled(app, ps[0])
+                stats["size" if "scale" in t else "coord_write"] += 1
+            # 3) 장면 이동 바꾸기
+            for blk, lst, i in list(iter_blocks(th)):
+                if blk["type"] != "start_scene" or lst is None:
+                    continue
+                target = blk["params"][0]
+                if target == home:
+                    repl = [self.cast("창 닫기", app)]
+                elif target in app_of_scene and target not in keep:
+                    repl = [self.cast("창 열기", app_of_scene[target])]
+                else:
+                    continue
+                k = next(n for n, x in enumerate(lst) if x is blk)
+                lst[k:k + 1] = repl
+                stats["start_scene"] += 1
+            # 4) 끝나는 반복 (세대 확인)
+            loops = [(blk, lst) for blk, lst, _ in iter_blocks(th) if blk["type"] == "repeat_inf" and lst is not None]
+            gen_var = None
+            if loops:
+                gen_var = self.ctx.add_variable(VAR_TEMPLATE, f"_창세대 {app}-{self.ctx.new_id()}", 0)["name"]
+                for blk, lst in loops:
+                    cond = b.both(self.is_open(app), b.compare(self.item("창 세대", app), "EQUAL", b.get(gen_var)))
+                    nb = b.block("repeat_while_true", cond, "while", None, bodies=(blk["statements"][0],))
+                    k = next(n for n, x in enumerate(lst) if x is blk)
+                    lst[k] = nb
+                    stats["repeat_inf"] += 1
+            # 5) 머리 블록
+            head = th[0]
+            ht = head["type"]
+            if ht == "when_scene_start":
+                nh = self.on("앱 열기", app)
+                nh["x"], nh["y"] = head.get("x", 0), head.get("y", 0)
+                th = [nh] + th[1:]
+                stats["scene_start"] += 1
+            elif ht in ("when_some_key_pressed", "mouse_clicked", "mouse_click_cancled"):
+                th = [head, b.guard(b.state("활성 창", app), *th[1:])]
+                stats["input_guard"] += 1
+            elif ht == "when_object_click":
+                th = [head] + self.focus(app) + th[1:]
+                stats["click_focus"] += 1
+            if gen_var is not None:
+                th = [th[0], b.set(gen_var, self.item("창 세대", app))] + th[1:]
+            new_threads.append(th)
+        script.threads[:] = new_threads
+        script.dirty = True
+        self.ctx.log.append({"patch": self.ctx.patch_id, "where": script.label, "action": "window_transform",
+                             "block": script.owner["id"], "detail": ",".join(f"{k}={v}" for k, v in stats.items() if v)})
+        return stats
+
+    # ---- 창 관리자 (§5) -------------------------------------------------------
+    def manager_threads(self, apps: list[int], layers: list[float]) -> list[list[dict]]:
+        """apps: 이 단계까지 창이 된 앱. layers: 층 올리기에 쓸 층 값(작은 것부터)."""
+        b = self.b
+        threads = []
+        lock_on = lambda: [b.block("wait_until_true", b.state("창 관리 중", 0), None), b.set("창 관리 중", 1)]  # noqa: E731
+        lock_off = lambda: [b.set("창 관리 중", 0)]  # noqa: E731
+        for a in apps:
+            fx, fy, fs = FLOAT[a]
+
+            def raise_(a=a):
+                return ([b.change("창 층 최대", 1), self.set_item("창 층", a, b.get("창 층 최대")), b.set("활성 창", a),
+                         b.set("창 대상", a)]
+                        + [blk for layer in layers for blk in (b.set("창 층 대상", str(layer)),
+                                                                self.cast("창 층 올리기", wait=True))]
+                        + [b.set("창 대상", 0), b.set("창 층 대상", str(LAYER_TOP)), self.cast("창 층 올리기", wait=True)])
+            # 창 열기: 닫힘 → 위치 정하고 앱 시작, 최소화 → 무대 안으로 되돌림, 열림 → 앞으로만
+            place = b.choose(b.state("창 모드", 1),
+                             [self.set_item("창 x", a, 0), self.set_item("창 y", a, 0), self.set_item("창 배율", a, 1)],
+                             [self.set_item("창 x", a, fx), self.set_item("창 y", a, fy), self.set_item("창 배율", a, str(fs))])
+            start = [place, self.set_item("창 세대", a, b.calc(self.item("창 세대", a), "PLUS", 1)),
+                     self.set_item("창 열림", a, 1), self.cast("창 보이기", wait=True), self.cast("앱 열기", a)]
+            restore = self.shift(a, -OFFSTAGE) + [self.set_item("창 열림", a, 1)]
+            open_body = [b.guard(self.state_is(a, 0), *start), b.guard(self.state_is(a, 2), *restore)]
+            threads.append([self.on("창 열기", a)] + lock_on() + open_body + raise_() + lock_off())
+            # 앞으로 (열린 창만)
+            threads.append([self.on("창 앞으로", a)] + lock_on() +
+                           [b.guard(b.both(self.state_is(a, 1), b.compare(b.get("활성 창"), "NOT_EQUAL", a)), *raise_())]
+                           + lock_off())
+            # 닫기: 앱 내용 숨기고 반복 종료(창 열림 0), 틀 숨김
+            threads.append([self.on("창 닫기", a)] + lock_on() +
+                           [b.guard(self.is_open(a),
+                                    *[b.guard(self.state_is(a, 2), *self.shift(a, -OFFSTAGE))],
+                                    self.set_item("창 열림", a, 0), self.cast("앱 닫기", a, wait=True),
+                                    self.cast("창 보이기", wait=True)),
+                            b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
+            # 최소화: 무대 밖으로 (앱은 계속 돈다)
+            threads.append([self.on("창 최소화", a)] + lock_on() +
+                           [b.guard(self.state_is(a, 1), *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
+                            b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
+        return threads
+
+    def manager_init(self) -> list[dict]:
+        b = self.b
+        body = [b.set("창 관리 중", 0), b.set("활성 창", 0), b.set("창 층 최대", 0), b.set("창 모드", 0),
+                b.guard(b.either(b.block("is_current_device_type", "mobile"), b.block("is_current_device_type", "tablet")),
+                        b.set("창 모드", 1))]
+        for a in APPS:
+            body += [self.set_item("창 열림", a, 0), self.set_item("창 층", a, 0)]
+        return body
+
+
+class Frame:
+    """앱 하나의 창 틀: 본문(층 1), 제목 표시줄(층 4), 최소화(4.1)·닫기(4.2) 버튼. 배경색 글상자로 만든다."""
+
+    def __init__(self, win: "Window", app: int, scene: str = "home"):
+        self.w, self.app, self.scene = win, app, scene
+        fx, fy, k = FLOAT[app]
+        self.hw, self.hh = 240 * k + 2, 135 * k + 2
+
+    def names(self) -> dict:
+        a = self.app
+        return {"body": f"창 본문 {a}", "title": f"창 제목 {a}", "min": f"창 최소화 {a}", "close": f"창 닫기 {a}"}
+
+    def build(self) -> dict:
+        ctx, w, b, a = self.w.ctx, self.w, self.w.b, self.app
+        fx, fy, _ = FLOAT[a]
+        hw, hh = self.hw, self.hh
+        spec = {  # 이름: (x, y, 너비, 높이, 글, 배경, 층)
+            "body": (fx, fy, 2 * hw, 2 * hh, "", COLORS["body"], 1),
+            "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a], COLORS["title"], 4),
+            "min": (fx + hw - 32, fy + hh + TITLE_H / 2, 20, TITLE_H, "–", COLORS["min"], 4.1),
+            "close": (fx + hw - 10, fy + hh + TITLE_H / 2, 20, TITLE_H, "×", COLORS["close"], 4.2),
+        }
+        scripts = {}
+        for role, (x, y, width, height, text, bg, layer) in spec.items():
+            name = self.names()[role]
+            sc = ctx.clone_object(*FRAME_TEMPLATE, self.scene, name)
+            obj = sc.owner
+            e = obj["entity"]
+            ctx.expect(obj["objectType"] == "textBox", "창 틀 템플릿이 글상자가 아님")
+            e.update(x=x, y=y, width=width, height=height, text=text, visible=False, bgColor=bg,
+                     colour=COLORS["text"], lineBreak=True, fontSize=14, font="bold 14px NanumSquareRound",
+                     scaleX=1, scaleY=1)
+            obj["text"] = text
+            obj["sprite"]["sounds"] = []
+            for th in w.part_threads(a, layer, close_hides=False):
+                ctx.add_thread(sc, th)
+            ctx.add_thread(sc, self.visibility(role, x, y))
+            scripts[role] = sc
+        click = lambda *rest: [b.block("when_object_click", None)] + w.focus(a) + list(rest)  # noqa: E731
+        ctx.add_thread(scripts["body"], click())
+        ctx.add_thread(scripts["close"], [b.block("when_object_click", None), w.cast("창 닫기", a)])
+        ctx.add_thread(scripts["min"], [b.block("when_object_click", None), w.cast("창 최소화", a)])
+        ctx.add_thread(scripts["title"], click(*self.drag()))
+        return scripts
+
+    def visibility(self, role: str, x: float, y: float) -> list[dict]:
+        """창 보이기: 열려 있으면 원점 기준 위치로 놓고 보이기. 전체 화면이면 닫기 버튼만 오른쪽 위."""
+        w, b, a = self.w, self.w.b, self.app
+        fx, fy, _ = FLOAT[a]
+        rel = lambda axis, v: b.calc(w.origin(axis, a), "PLUS", v)  # noqa: E731
+        floating = [b.block("locate_xy", rel("x", _num(x - fx)), rel("y", _num(y - fy)), None), b.block("show", None)]
+        if role == "close":
+            full = [b.block("locate_xy", b.number(228), b.number(123), None), b.block("show", None)]
+        else:
+            full = [b.block("hide", None)]
+        return [w.on("창 보이기"),
+                b.choose(w.is_open(a), [b.choose(b.state("창 모드", 1), full, floating)], [b.block("hide", None)])]
+
+    def drag(self) -> list[dict]:
+        """제목 표시줄을 누른 동안 창을 옮긴다 (떠 있는 창만). 제목 표시줄이 무대 안에 남게 제한."""
+        w, b, a = self.w, self.w.b, self.app
+        mx = lambda: b.block("coordinate_mouse", None, "x", None)  # noqa: E731
+        my = lambda: b.block("coordinate_mouse", None, "y", None)  # noqa: E731
+        lim_x, lo_y, hi_y = 240, -135 + 10, 135 - self.hh - TITLE_H
+        clamp = lambda var, lo, hi: [b.guard(b.compare(b.get(var), "LESS", lo), b.set(var, lo)),  # noqa: E731
+                                     b.guard(b.compare(b.get(var), "GREATER", hi), b.set(var, hi))]
+        step = ([b.set("드래그 x", b.calc(mx(), "MINUS", b.get("드래그 dx"))),
+                 b.set("드래그 y", b.calc(my(), "MINUS", b.get("드래그 dy")))]
+                + clamp("드래그 x", -lim_x, lim_x) + clamp("드래그 y", _num(lo_y - self.hh), _num(hi_y))
+                + [b.set("창 이동 dx", b.calc(b.get("드래그 x"), "MINUS", w.origin("x", a))),
+                   b.set("창 이동 dy", b.calc(b.get("드래그 y"), "MINUS", w.origin("y", a))),
+                   w.set_item("창 x", a, b.get("드래그 x")), w.set_item("창 y", a, b.get("드래그 y")),
+                   b.set("창 이동 대상", a), w.cast("창 이동", wait=True)])
+        loop = b.block("repeat_while_true", b.block("is_object_clicked", None), "while", None, bodies=(step,))
+        return [b.guard(b.both(b.state("창 모드", 0), w.state_is(a, 1)),
+                        b.set("드래그 dx", b.calc(mx(), "MINUS", w.origin("x", a))),
+                        b.set("드래그 dy", b.calc(my(), "MINUS", w.origin("y", a))),
+                        loop)]
+
+
+def extra_template(kind: str) -> dict:
+    """v0.4.7e에 없는 블록 종류: patches/v0.4.7e/templates.json (HG OS 2 v2.0.6에서 그대로 옮긴 형식)."""
+    import json
+    data = json.loads((Path(__file__).parent / "v0.4.7e" / "templates.json").read_text(encoding="utf-8"))
+    return data["blocks"][kind]
+
+
+def _num(v) -> str:
+    v = float(v)
+    return str(int(v)) if v == int(v) else f"{v:.4f}".rstrip("0")
+
+
+def entity_size(entity: dict) -> float:
+    """엔트리 크기 값: (너비×scaleX + 높이×scaleY) / 2 (EntryJS Entity.getSize)."""
+    return (entity["width"] * entity["scaleX"] + entity["height"] * entity["scaleY"]) / 2

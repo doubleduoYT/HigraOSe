@@ -160,6 +160,25 @@
         "messages"
       ],
       "pictures": "assets/comm-ui/manifest.json"
+    },
+    {
+      "name": "window",
+      "issues": [],
+      "patches": [
+        "v047-window-core",
+        "v047-window-shell"
+      ],
+      "requires": [
+        "fixes",
+        "privacy",
+        "shell",
+        "communications",
+        "phone",
+        "messages",
+        "system",
+        "input",
+        "ui"
+      ]
     }
   ]
 }

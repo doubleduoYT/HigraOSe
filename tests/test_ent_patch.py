@@ -265,6 +265,23 @@ class PatchToolTest(unittest.TestCase):
         self.assertEqual(seen, ["main › bot", "main › bot1"])
 
 
+    def test_move_object_keeps_id_and_references(self):
+        p = self._with_assets()
+        ctx = ent_patch.Context(p, "t")
+        s = ctx.move_object("main", "bot", "lock", new_name="bot2", before="other",
+                            transform=lambda e: e.update(x=e["x"] + 5))
+        ctx.flush()
+        ent_patch.check_integrity(p)
+        obj = s.owner
+        self.assertEqual((obj["id"], obj["scene"], obj["name"]), ("o1", "sc2", "bot2"))
+        names = [o["name"] for o in p["objects"] if o["scene"] == "sc2"]
+        self.assertEqual(names, ["bot2", "other"])
+        self.assertEqual(s.label, "lock › bot2")
+        self.assertEqual(ctx.object("lock", "bot2").owner["id"], "o1")
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.move_object("lock", "bot2", "lock", new_name="other")
+
+
 if __name__ == "__main__":
     unittest.main()
 
