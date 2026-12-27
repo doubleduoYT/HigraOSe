@@ -33,3 +33,5 @@
 2026-12-27 — Codex, #59. Floating-window tooling adds ordered scene creation, explicit object moves and reference remapping, template-cloned text boxes and sprites, and final checks for dangling native scene/object references. The nine original window assets have a SHA-256 manifest under `assets/window-ui/`. Both Python modes passed 132 tests with 13 archive-dependent skips. A synthetic existing patch produced identical project bytes with the old and new tools. Real v0.4.3e/v0.4.7e rebuilds and stage 1 runtime checks need the existing private sanitized inputs, ringtone and stage 1 implementation. Claude coordination is tracked in #59. Tooling review is open in [PR #61](https://github.com/doubleduoYT/HigraOSe/pull/61).
 
 2026-12-27 — Claude: 창 UI 5단계(610 정리: 창이 된 장면 12개 삭제). Codex #61 도구를 합침(출력 바이트 동일 확인). 609 애니메이션 다듬기(단계·감속·투명도, 창이 다 그려질 때까지 유지). bootL·welcomeL은 DoubDu 결정 대기로 남김.
+
+2026-12-27 — Claude: 창 UI 후보를 고정 Tess(EntryJS 4.0.22) 플레이어로 직접 실행·녹화(integration/window-demo.mjs). 창 7개 열기·끌기·최소화·닫기 확인. 실행에서 찾은 문제로 611(독을 창 앞에), 612(셸 줄 수 한도 18), 창 자리·배율 조정, 빈 창 본문 이름 표시 수정. 자세한 내용 docs/WINDOW_SPEC.md §19. 공식 편집기 가져오기·소리·터치는 미확인.

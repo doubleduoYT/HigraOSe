@@ -173,7 +173,9 @@
         "v047-window-settings",
         "v047-window-power",
         "v047-window-hgai",
-        "v047-window-animation"
+        "v047-window-animation",
+        "v047-window-dock-front",
+        "v047-window-shell-lines"
       ],
       "requires": [
         "fixes",

@@ -17,8 +17,10 @@ APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정",
 APP_SCENES = {"shell": 1, "music": 2, "call": 3, "mesg": 4, "hgai1": 5, "hgai2": 5, "hgai3": 5,
               "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7}
 # 떠 있는 창: (원점 x, 원점 y, 배율). 무대 480×270, 제목 표시줄 20은 원점 위쪽.
-FLOAT = {1: (0, -10, 0.8), 2: (-60, -5, 0.66), 3: (60, -5, 0.66), 4: (40, -15, 0.66),
-         5: (0, -10, 0.8), 6: (-40, -15, 0.66), 7: (0, 0, 0.5)}
+# 런타임 확인(2026-12-27, Tess 실행): 독(아이콘 판) 윗변이 y ≈ −36. 독은 창 앞(611)이라 창 아래쪽이 조금 가려도
+# 되지만 덜 가리게 배율을 줄이고 제목 표시줄 윗변을 무대 위쪽(≈135)에 붙인다.
+FLOAT = {1: (0, 19, 0.7), 2: (-50, 33, 0.6), 3: (50, 33, 0.6), 4: (25, 30, 0.6),
+         5: (0, 19, 0.7), 6: (-35, 30, 0.6), 7: (0, 40, 0.5)}
 KEEP_SCENES = ("boot", "welcome", "lock", "poweroff")
 FRAME_TEMPLATE = ("call", "전화 수신 버튼")  # 배경색 있는 글상자 (UT3 phone-ui가 만든 버튼)
 TITLE_H = 20
@@ -386,7 +388,7 @@ class Frame:
         fx, fy, _ = FLOAT[a]
         hw, hh = self.hw, self.hh
         spec = {  # 이름: (x, y, 너비, 높이, 글, 배경, 층)
-            "body": (fx, fy, 2 * hw, 2 * hh, "", COLORS["body"], 1),
+            "body": (fx, fy, 2 * hw, 2 * hh, " ", COLORS["body"], 1),  # 빈 글이면 이름이 보임(런타임 확인)
             "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a], COLORS["title"], 4),
             "min": (fx + hw - 32, fy + hh + TITLE_H / 2, 20, TITLE_H, "–", COLORS["min"], 4.1),
             "close": (fx + hw - 10, fy + hh + TITLE_H / 2, 20, TITLE_H, "×", COLORS["close"], 4.2),
