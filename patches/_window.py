@@ -26,7 +26,7 @@ COLORS = {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e
 
 LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대")
 VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
-        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중")
+        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창")
 GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동")
 PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기")
 VAR_TEMPLATE, LIST_TEMPLATE = "디버그 모드", "입력 버퍼"
@@ -120,6 +120,27 @@ class Window:
         blk.update(id=self.ctx.new_id(), params=["FRONT", None], statements=[])
         return blk
 
+    def delete_clone(self) -> dict:
+        blk = copy.deepcopy(extra_template("delete_clone"))
+        blk.update(id=self.ctx.new_id(), statements=[])
+        return blk
+
+    def clone_cleanup(self, app: int) -> list[dict]:
+        """복제본이 있는 부품: 앱 닫기 때 복제본을 지운다 (EntryJS delete_clone은 원본에서는 아무것도 안 함)."""
+        return [self.on("앱 닫기", app), self.delete_clone()]
+
+    def open_pending(self, app: int) -> list[dict]:
+        """다른 장면에서 이 앱을 열려고 home으로 올 때: `시작 창 = app` 후 장면 시작(home)."""
+        b = self.b
+        return [b.guard(b.state("시작 창", app), b.set("시작 창", 0), self.cast("창 열기", app))]
+
+    def request_open(self, app: int) -> list[dict]:
+        """home 밖에서 창 열기: 시작 창을 적고 home으로."""
+        return [self.b.set("시작 창", app), self.b.block("start_scene", self.ctx_scene("home"), None)]
+
+    def ctx_scene(self, name: str) -> str:
+        return next(sid for sid, n in self.ctx.scenes.items() if n == name)
+
     def origin(self, axis: str, app: int) -> dict:
         return self.item("창 x" if axis == "x" else "창 y", app)
 
@@ -170,7 +191,8 @@ class Window:
         return [self.on("앱 열기", app)] + body
 
     # ---- 앱 내용 변환 (§6) ----------------------------------------------------
-    def transform(self, script, app: int, same_app: set[str], scene_ids: dict[str, str]) -> dict:
+    def transform(self, script, app: int, same_app: set[str], scene_ids: dict[str, str],
+                  windowed: set[int] | None = None) -> dict:
         """script(옮긴 앱 오브젝트)의 모든 스레드를 §6 규칙으로 바꾼다. 바꾼 개수를 돌려준다."""
         from ent_patch import iter_blocks
 
@@ -227,7 +249,8 @@ class Window:
                 target = blk["params"][0]
                 if target == home:
                     repl = [self.cast("창 닫기", app)]
-                elif target in app_of_scene and target not in keep:
+                elif target in app_of_scene and target not in keep and \
+                        (windowed is None or app_of_scene[target] in windowed):
                     repl = [self.cast("창 열기", app_of_scene[target])]
                 else:
                     continue
@@ -261,6 +284,9 @@ class Window:
                 stats["click_focus"] += 1
             if gen_var is not None:
                 th = [th[0], b.set(gen_var, self.item("창 세대", app))] + th[1:]
+                if ht == "when_clone_start":
+                    th.append(self.delete_clone())  # 반복이 끝나면(창 닫힘·다시 열림) 복제본도 끝
+                    stats["clone_end"] = stats.get("clone_end", 0) + 1
             new_threads.append(th)
         script.threads[:] = new_threads
         script.dirty = True
