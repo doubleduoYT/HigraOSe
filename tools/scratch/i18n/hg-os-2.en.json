@@ -1,0 +1,313 @@
+{
+ "_comment": "Korean to English for HG OS 2 Beta v2.0.6. 'exact' matches whole strings; 'substr' rules then apply in order to names and to any string not matched exactly. Strings missing here stay as they are.",
+ "exact": {
+  "썸네일": "Thumbnail",
+  "앱스": "Apps",
+  "통화": "Call",
+  "통화2": "Call2",
+  "통화3": "Call3",
+  "통화4": "Call4",
+  "스토어": "Store",
+  "메시지": "Messages",
+  "날씨": "Weather",
+  "음악": "Music",
+  "카메라": "Camera",
+  "화면 공유": "Screen Share",
+  "추가 설정": "More Settings",
+  "\n화면 공유 종료하기": "\nStop screen sharing",
+  "화면 공유 종료하기": "Stop screen sharing",
+  "화면 공유 시작하기": "Start screen sharing",
+  "사용자 표시 불가능(혹은 게스트)": "Cannot show user (or guest)",
+  "님, 환영합니다!": ", welcome!",
+  "환영합니다!": "Welcome!",
+  "에러": "Error",
+  "닉네임을 입력해주세요": "Please enter a nickname",
+  "이미 있는 닉네임입니다": "That nickname is already taken",
+  "⚠️ 주의\n이 기능은 베타 테스터들을 위한 베타 기능이며,\n실행 시 이 기능이 포함된 애니메이션들은 버벅이거나 매우 불안정할 수 있습니다.": "Warning popup",
+  "⚠️ 주의\n이 기능은 베타 테스터들을 위한 베타 기능이며,\n실행 시 이 기능이 포함된 애니메이션들은 버벅이거나 매우 불안정할 수 있습니다.\n(클릭하면 팝업 창을 닫습니다)": "⚠️ Caution\nThis is a beta feature for beta testers.\nAnimations that use it may stutter or be very unstable.\n(Click to close this popup)",
+  "더 많은 설정 옵션 보기": "See more settings",
+  "위젯1": "Widget1",
+  "추가 애니메이션": "Extra animations",
+  "글상자": "Text box",
+  "님이 온라인 상태입니다!": " is online!",
+  "HG 알림음": "HG notification",
+  "HG 알림음 2": "HG notification 2",
+  "최소~최대기온(°C)": "Min~max temp (°C)",
+  "최소~최고기온(°C):": "Min~max temp (°C):",
+  "오늘은 개발자의 생일입니다!": "Today is the developer's birthday!",
+  "잠금해제": "Unlock",
+  "잠금": "Lock",
+  "오후 ": "PM ",
+  "오전 ": "AM ",
+  "닉네임을 찾을 수 없음": "Nickname not found",
+  "<공지>\n현재 엔트리 실시간 변수의 오류로 인해 통화가 불가능합니다.": "<Notice>\nCalls are unavailable because of an Entry real-time variable error.",
+  "전화할 사람을 선택": "Choose who to call",
+  "입력": "Input",
+  "모두에게 전화 걸기": "Call everyone",
+  "전화를 거는 중...": "Calling...",
+  "발신자 표시 불가": "Caller ID unavailable",
+  "님과 통화 중입니다.": " - on a call.",
+  "[묶음] 마이크 버튼2": "[Group] Mic button2",
+  "마이크 버튼_1": "Mic button_1",
+  "마이크 버튼_2": "Mic button_2",
+  "wy24_SurfOS_AI호출.mp3": "wy24_SurfOS_AI call.mp3",
+  "여기를 눌러서 음성 메시지를 보내세요.": "Tap here to send a voice message.",
+  "초": " s",
+  "넣고 싶은 앱의 링크를 알려주세요!\n여기를 클릭하면 입력": "Suggest an app link",
+  "넣고 싶은 앱의 링크를 알려주세요!\n(엔트리만 됨)\n\n여기를 클릭하면 입력": "Tell us the link of an app to add!\n(Entry projects only)\n\nClick here to type",
+  "입력해 주세요.": "Please type it.",
+  "시": ":",
+  "분": "",
+  "배터리 부족": "Battery low",
+  "배터리 방전됨!\n충전기를 연결하세요.": "Battery empty!\nPlug in the charger.",
+  "충전 완료! 충전기를 빼세요": "Fully charged! Unplug the charger",
+  "5초 후 다시 시작합니다...": "Restarting in 5 seconds...",
+  "풍속:": "Wind:",
+  "미세먼지농도": "Fine dust level",
+  "미세먼지농도:": "Fine dust level:",
+  "미세먼지": "Fine dust",
+  "미세먼지:": "Fine dust:",
+  "좋음": "Good",
+  "보통": "Moderate",
+  "나쁨": "Bad",
+  "매우나쁨": "Very bad",
+  "습도:": "Humidity:",
+  "강수량:": "Rainfall:",
+  "최저기온": "Lowest temp",
+  "최저기온:": "Lowest temp:",
+  "강수확률:": "Chance of rain:",
+  "[묶음] 날씨": "[Group] Weather",
+  "리스트 중 곡의 번호를 말해 주세요.": "Say the number of a song in the list.",
+  "곡 추가 요청": "Request a song",
+  "신청곡의 제목을 입력해 주세요.": "Please enter the title of the song you want.",
+  "듣기": "Listen",
+  "[IT]Over the horizon 2014(Galaxy S4벨소리)": "[IT]Over the horizon 2014(Galaxy S4 ringtone)",
+  "[IT]Over the horizon 2014(Galaxy S4벨소리": "[IT]Over the horizon 2014(Galaxy S4 ringtone",
+  "AI가 만든 쌈@뽕한 음악": "Awesome music made by AI",
+  "듣는 중 - ": "Listening - ",
+  "멈추기": "Stop",
+  "onlymp3.to - 카메라 찰칵 효과음 camera sound effects-gHLON81fSGE-192k-1710324625.mp3": "onlymp3.to - camera shutter sound effects-gHLON81fSGE-192k-1710324625.mp3",
+  "제작 중 엔트리봇": "Entrybot at work",
+  "In Construction\n화면 공유를 시작했습니다.": "In Construction\nScreen sharing has started.",
+  "위젯2": "Widget2",
+  "화면 공유 (실험적)": "Screen share (beta)",
+  "흔들림": "shake",
+  "버튼 닿음": "button touched",
+  "함수": "function",
+  "일시정지 했을 때": "when paused",
+  "다시 시작했을 때": "when resumed",
+  "일시정지 감지": "pause detected",
+  "정지하기 차단": "block stop",
+  "닿음1": "touched1",
+  "닿음X": "touchedX",
+  "닿음": "touched",
+  "끊기2": "hang up2",
+  "경고": "warning",
+  "끊기1": "hang up1",
+  "숨기기": "hide",
+  "ㅇ": "o",
+  "신호12": "signal12",
+  "끊기": "hang up",
+  "받기": "answer call",
+  "클릭1": "click1",
+  "기타1": "misc1",
+  "신호5": "signal5",
+  "클릭2": "click2",
+  "클릭": "click",
+  "화면공유 시작/종료": "screen share on/off",
+  "발신자": "caller",
+  "수신자": "callee",
+  "마우스Y": "mouse Y",
+  "마우스X": "mouse X",
+  "시간1": "time1",
+  "온라인 상태": "online status",
+  "전환 효과": "transition effect",
+  "계정설정4": "account setting4",
+  "계정설정3": "account setting3",
+  "계정설정2": "account setting2",
+  "계정설정1": "account setting1",
+  "홈 버튼 잠금": "home button lock",
+  "팝업 1회용": "popup once",
+  "환영 인사": "greeting",
+  "충전1": "charging1",
+  "계정": "account",
+  "가속2": "acceleration2",
+  "배터리": "battery",
+  "시간": "time",
+  "계정1": "account1",
+  "ㄹㄹㄹ": "fff",
+  "음성": "voice",
+  "ㅗ": "oo",
+  "메시지 내용": "message text",
+  "메시지 수": "message count",
+  "충전": "charging",
+  "날씨_판단값": "weather_value",
+  "랜덤 01": "random 01",
+  "랜덤 +X좌표": "random +X",
+  "랜덤 -X좌표": "random -X",
+  "랜덤 크기": "random size",
+  "일회용": "once",
+  "곡 리스트": "song list",
+  "곡 요청": "song requests",
+  "앱 요청": "app requests",
+  "메시지3": "messages3",
+  "계정2": "accounts2",
+  "초시계": "timer",
+  "대답": "answer",
+  "새 그림": "New picture",
+  "새그림": "New picture"
+ },
+ "substr": [
+  [
+   "제목을-입력해주세요",
+   "Untitled"
+  ],
+  [
+   "제목을 입력해주세요",
+   "Untitled"
+  ],
+  [
+   "스크린샷",
+   "Screenshot"
+  ],
+  [
+   "화면 공유 종료하기",
+   "Stop screen sharing "
+  ],
+  [
+   "썸네일",
+   "Thumbnail"
+  ],
+  [
+   "복사본",
+   "copy"
+  ],
+  [
+   "배터리",
+   "Battery"
+  ],
+  [
+   "피아노",
+   "Piano"
+  ],
+  [
+   "높은도",
+   "high C"
+  ],
+  [
+   "_도",
+   "_C"
+  ],
+  [
+   "_레",
+   "_D"
+  ],
+  [
+   "_미",
+   "_E"
+  ],
+  [
+   "_파",
+   "_F"
+  ],
+  [
+   "_솔",
+   "_G"
+  ],
+  [
+   "새 오브젝트",
+   "New object "
+  ],
+  [
+   "새그림",
+   "New picture"
+  ],
+  [
+   "새 그림",
+   "New picture"
+  ],
+  [
+   "글상자",
+   "Text box "
+  ],
+  [
+   "구매 버튼",
+   "Buy button"
+  ],
+  [
+   "스위치",
+   "Switch"
+  ],
+  [
+   "날씨",
+   "Weather"
+  ],
+  [
+   "엔트리봇",
+   "Entrybot"
+  ]
+ ],
+ "images": [
+  {
+   "files": [
+    "92e4ab2fmlwc92cm0006a2c9434zye5j"
+   ],
+   "ops": [
+    {
+     "erase": [
+      236,
+      404,
+      724,
+      482
+     ],
+     "fill": "above"
+    },
+    {
+     "text": "Loading objects..",
+     "center": [
+      480,
+      442
+     ],
+     "px": 50,
+     "bold": true,
+     "color": "#000000",
+     "shadow": [
+      3,
+      4,
+      "#9aa4ab"
+     ]
+    }
+   ]
+  },
+  {
+   "files": [
+    "4cd172a5mlwc92cu0006a2c9435557ot"
+   ],
+   "ops": [
+    {
+     "erase": [
+      350,
+      236,
+      550,
+      298
+     ],
+     "fill": [
+      255,
+      255,
+      255,
+      255
+     ]
+    },
+    {
+     "text": "WeatherEye",
+     "center": [
+      450,
+      267
+     ],
+     "px": 40,
+     "color": "#2516c7"
+    }
+   ]
+  }
+ ]
+}
