@@ -177,6 +177,37 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
     await expectCommand("pwd");
   }
 
+  if (!diagnostic) {
+    const generation = await slot("창 세대", SHELL);
+    const parts = project.objects.filter(item => item.scene === desktop && item.name.startsWith("셸 "))
+      .map(({ id }) => id);
+    const signal = (name) => {
+      const id = project.messages.find(item => item.name === name)?.id;
+      assert.ok(id, "Missing shell window signal: " + name);
+      return id;
+    };
+    await page.evaluate(({ parts, close, open }) => {
+      window.higraClosingExecutors = parts.flatMap(id =>
+        Entry.container.getObject(id).script.executors.filter(executor => !executor.isEnd()));
+      if (!window.higraClosingExecutors.length) {
+        throw new Error("Rapid reopen probe needs at least one live shell executor");
+      }
+      Entry.engine.raiseMessage(close);
+      Entry.engine.raiseMessage(open);
+    }, { parts, close: signal("창 닫기 1"), open: signal("창 열기 1") });
+    try {
+      await expectSlot("창 세대", SHELL, generation + 1);
+      await expectSlot("창 열림", SHELL, 1);
+      await expectScalar("활성 창", SHELL);
+      await shellIdle();
+      await page.waitForFunction((ids) => ids.every(id =>
+        Entry.container.getObject(id).script.executors.every(executor =>
+          !window.higraClosingExecutors.includes(executor) || executor.isEnd())),
+      parts, { timeout: 8_000 });
+    } finally {
+      await page.evaluate(() => { delete window.higraClosingExecutors; });
+    }
+  }
   if (!diagnostic || await isVisible(minimize)) {
     await press(minimize);
     await expectSlot("창 열림", SHELL, 2);

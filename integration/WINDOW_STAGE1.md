@@ -27,3 +27,8 @@ and record official Offline checks separately.
 Set `HIGRA_WINDOW_STAGE1_DIAGNOSTIC=1` for the initial PR #62 build. It runs
 against home and permits a single-window desktop and hidden mobile window
 controls. A diagnostic pass does not satisfy the stage 1 release gate.
+
+The full gate also sends the native shell close and open signals in the same
+turn. It checks that the shell restarts exactly once and waits for every shell
+executor captured before close to finish. The single-window diagnostic mode
+omits this check.
