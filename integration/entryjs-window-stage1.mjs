@@ -178,6 +178,10 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
   }
 
   if (!diagnostic) {
+    if (mobile) {
+      await press(shellScreen);
+      await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    }
     const generation = await slot("창 세대", SHELL);
     const parts = project.objects.filter(item => item.scene === desktop && item.name.startsWith("셸 "))
       .map(({ id }) => id);
@@ -204,6 +208,17 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
         Entry.container.getObject(id).script.executors.every(executor =>
           !window.higraClosingExecutors.includes(executor) || executor.isEnd())),
       parts, { timeout: 8_000 });
+      if (mobile) {
+        await page.waitForFunction(() => !Entry.stage.inputField || Entry.stage.inputField._isHidden,
+          null, { timeout: 8_000 });
+        await press(shellScreen);
+        await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+        await page.evaluate(() => {
+          Entry.stage.inputField.value("help");
+          Entry.dispatchEvent("canvasInputComplete");
+        });
+        await expectCommand("help");
+      }
     } finally {
       await page.evaluate(() => { delete window.higraClosingExecutors; });
     }

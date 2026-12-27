@@ -32,3 +32,7 @@ The full gate also sends the native shell close and open signals in the same
 turn. It checks that the shell restarts exactly once and waits for every shell
 executor captured before close to finish. The single-window diagnostic mode
 omits this check.
+
+The mobile rapid-reopen case closes the shell with its native input prompt
+pending. It checks that the old prompt disappears and that a fresh prompt
+can execute a command after reopening.
