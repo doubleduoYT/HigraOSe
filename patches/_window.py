@@ -371,7 +371,11 @@ class Frame:
         scripts = {}
         for role, (x, y, width, height, text, bg, layer) in spec.items():
             name = self.names()[role]
-            sc = ctx.clone_object(*FRAME_TEMPLATE, self.scene, name)
+            # 3단계부터 템플릿 글상자도 home으로 옮겨져 있다 (전화 창의 일부)
+            src_scene = FRAME_TEMPLATE[0] if any(
+                o["name"] == FRAME_TEMPLATE[1] and ctx.scenes.get(o["scene"]) == FRAME_TEMPLATE[0]
+                for o in ctx.project["objects"]) else "home"
+            sc = ctx.clone_object(src_scene, FRAME_TEMPLATE[1], self.scene, name)
             obj = sc.owner
             e = obj["entity"]
             ctx.expect(obj["objectType"] == "textBox", "창 틀 템플릿이 글상자가 아님")
@@ -441,3 +445,66 @@ def _num(v) -> str:
 def entity_size(entity: dict) -> float:
     """엔트리 크기 값: (너비×scaleX + 높이×scaleY) / 2 (EntryJS Entity.getSize)."""
     return (entity["width"] * entity["scaleX"] + entity["height"] * entity["scaleY"]) / 2
+
+
+SERVICE = ("MusicService", "MusicSpectrumDriver")  # 장면마다 있는 음악 서비스: 옮기지 않는다
+
+
+def make_window(ctx, app: int, scene: str, *, rename=lambda n: n, windowed=None, before: str | None = None,
+                expect_count: int | None = None):
+    """장면 `scene`의 내용 오브젝트(SERVICE 제외)를 home으로 옮겨 앱 `app`의 창으로 만든다 (2·3단계 공용).
+
+    그리기 순서를 지키고, §6 변환·위치 되돌리기·부품 스레드·창 틀·창 관리자 스레드를 붙인다.
+    돌려주는 값: (w, {원래 이름: Script}).
+    """
+    w = Window(ctx)
+    w.ensure_state()
+    scene_ids = {name: sid for sid, name in ctx.scenes.items()}
+    sid = scene_ids[scene]
+    objs = [o for o in ctx.project["objects"] if o["scene"] == sid]
+    content = [o["name"] for o in reversed(objs) if o["name"] not in SERVICE]  # 뒤 → 앞
+    ctx.expect(len(set(content)) == len(content), f"{scene} 오브젝트 이름 중복")
+    if expect_count is not None:
+        ctx.expect(len(content) == expect_count, f"{scene} 내용 오브젝트 {len(content)}개 (예상 {expect_count})")
+    fx, fy, k = FLOAT[app]
+    moved, info = {}, {}
+    for name in content:
+        e = ctx.object(scene, name).owner["entity"]
+        info[name] = (dict(x=e["x"], y=e["y"], visible=e.get("visible", True)), entity_size(e))
+
+        def to_window(ent):
+            ent.update(x=fx + k * ent["x"], y=fy + k * ent["y"], scaleX=ent["scaleX"] * k,
+                       scaleY=ent["scaleY"] * k, visible=False)
+        moved[name] = ctx.move_object(scene, name, "home", new_name=rename(name), before=before,
+                                      transform=to_window)
+    same_app = {s.owner["id"] for s in moved.values()}
+    layers = [1]
+    for i, name in enumerate(content):
+        s = moved[name]
+        layer = 2 if i == 0 else round(3 + i / 100, 2)
+        layers.append(layer)
+        w.transform(s, app, same_app, scene_ids, windowed=windowed)
+        w.add_first(s, w.placement(app, *info[name]))
+        for th in w.part_threads(app, layer):
+            ctx.add_thread(s, th)
+    layers += [4, 4.1, 4.2]
+    Frame(w, app).build()
+    manager = ctx.object("home", "windowManager")
+    for th in w.manager_threads([app], layers):
+        ctx.add_thread(manager, th)
+    init = [th for th in manager.threads if th and th[0]["type"] == "when_scene_start"]
+    ctx.expect(len(init) == 1, "창 관리자 시작 스레드가 하나가 아님")
+    init[0].extend(w.open_pending(app))
+    ctx.touch(manager, "append", init[0][0]["id"], f"시작 창 {app} 열기")
+    return w, moved
+
+
+def replace_block(ctx, script, block_id: str, kind: str, new: list, detail: str, *, drop_before=0, check=None):
+    """script 안 block_id 블록(과 그 앞 drop_before개)을 new로 바꾼다. check(lst, i)로 전제 확인."""
+    blk, lst, i = ctx.find_in(script, block_id, kind)
+    ctx.expect(lst is not None and i >= drop_before, f"{block_id}: 위치가 예상과 다름")
+    if check is not None:
+        ctx.expect(check(blk, lst, i), f"{block_id}: 전제 조건이 맞지 않음 ({detail})")
+    lst[i - drop_before:i + 1] = new
+    ctx.touch(script, "replace", block_id, detail)
+
