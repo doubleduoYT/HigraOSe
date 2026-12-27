@@ -28,15 +28,15 @@ python3 tools/ent_patch.py --patch-dir patches/v0.4.7e pipeline /private/v047-pu
 
 | 단계 | 변경 | 누적 sha256 | 단독 sha256 |
 |---|---|---|---|
-| fixes | 24 | `7373fa01e483…e7de` | 같음 |
-| privacy | 1 | `3d6e6732c24e…5228` | 같음 |
-| shell | 62 | `ba645b7ba686…dba7` | `9bedba0418ef…07bf` |
-| communications | 3 | `be907f505f1b…d987` | `7d4d82db7887…e353` |
-| phone | 120 | `d315e7026792…476f` | `7160874b310c…6ff0` |
-| messages | 96 | `fa1ff4dc0f78…8206` | `05542d041d0b…8c66` |
-| system | 18 | `522c4ad5bbc1…caac` | `4c837ec128cc…864a` |
-| input | 64 | `81da996fba99…aad4` | `654f69fd1197…72e1` |
-| ui | 205 | `be62668d222a…ae5c` | `50e3d854370a…6d33` |
+| fixes | 26 | `a551aa4e620b…2475` | 같음 |
+| privacy | 1 | `3ab6fc404d77…edef` | 같음 |
+| shell | 62 | `c35baf81ae92…29da` | `93efdf7319d9…f985` |
+| communications | 3 | `cf511b270f57…5d21` | `05f48fcaa740…800b` |
+| phone | 120 | `48915b46ae59…f9ff` | `3ea240da0c79…0744` |
+| messages | 96 | `ce18e3e3dc2a…67be` | `74e238e819f2…714c` |
+| system | 18 | `de52542a4785…ab4e` | `188eec118eda…8da6` |
+| input | 64 | `685c352bd3fd…cc2b` | `0ae0527ca8bd…9ceb` |
+| ui | 205 | `da0d70b9b56a…2ee3` | `56173c4fee29…fa10` |
 
 - 18개 파일(누적 9 + 단독 9) 모두 `ent_inspect --strict`, `ent_package validate` 통과.
 - 패치가 새로 만든 블록은 전부 이벤트(`when_…`, 함수 정의)로 시작하는 스레드 안에 있다. 떨어진 블록 묶음에 들어간 것은 없다. 부팅 초기화는 v0.4.3e와 같은 `boot › bg4`의 시작 버튼 스크립트에 들어간다.
@@ -57,10 +57,10 @@ python3 tools/ent_patch.py --patch-dir patches/v0.4.7e pipeline /private/v047-pu
 v0.4.7e `boot › HGLogo`의 엔트리 메모(comment 블록 `segs`): "프로젝트 파일을 내보낼 때 파일 용량이 커지는 것을 방지하기 위해 music 장면을 제외한 나머지 장면들의 MusicService 오브젝트를 임시로 제거함. -덥듀, 2026-12.27".
 즉 제거는 **임시**이고 의도된 기능 변경이 아니다. **결정 (2026-12-27): 원본은 가볍게 두고 파이프라인 패치 505로 다시 넣는다.**
 
-- 505는 MusicSpectrumDriver가 남은 13개 장면(home, call, mesg, shell, more, powermenu, lock, hgai1–6)에 bootL의 MusicService를 복제해, v0.4.3e처럼 MusicSpectrumDriver 바로 앞에 넣는다.
-- `ent_clone_diff --names MusicService`: 복원한 13개와 bootL은 v0.4.3e의 15개와 같은 스크립트 해시 `4d799b449d32`(5 스레드, 440 블록)이고, music 장면은 v0.4.3e와 같은 `f8e7a4e8e733`이다.
-- 복제본은 bootL MusicService와 같은 소리·모양 파일을 가리킨다. 그래서 새 파일 없이 `09-ui.ent`가 MusicService 없는 빌드보다 68,572바이트(스크립트 JSON)만 크다. v0.4.7e 원본은 music과 bootL 두 MusicService가 같은 소리 4개를 따로 저장한다(21.5 MB × 2). 엔트리에서 내보낼 때 오브젝트마다 자원을 복사하기 때문으로 보이며(정적 추정), 메모의 용량 문제와 맞는다. 이 빌드를 엔트리에서 열어 다시 저장하면 자원이 다시 복사될 수 있으니, 릴리스는 파이프라인 결과 파일 그대로 쓴다(PIPELINE.md 규칙과 같음).
-- 넣지 않은 곳: 새 boot·welcome(새로 만든 장면이고 MusicSpectrumDriver도 없음), welcomeL(도달하지 않음), poweroff(v0.4.3e에도 없음). v0.4.3e는 boot·welcome에도 MusicService가 있었다. 새 boot·welcome에 넣을지는 DoubDu 결정.
+- 505는 v0.4.3e와 같은 15개 장면에 bootL의 MusicService를 복제한다. MusicSpectrumDriver가 남은 13개 장면(home, call, mesg, shell, more, powermenu, lock, hgai1–6)에서는 v0.4.3e처럼 그 바로 앞, 새 boot·welcome(2026-12-27 결정)에서는 장면의 마지막에 넣는다. MusicSpectrumDriver는 넣지 않는다.
+- `ent_clone_diff --names MusicService --expect MusicService=17:2` 통과: 복원한 15개와 bootL은 v0.4.3e의 15개와 같은 스크립트 해시 `4d799b449d32`(5 스레드, 440 블록)이고, music 장면은 v0.4.3e와 같은 `f8e7a4e8e733`이다.
+- 복제본은 bootL MusicService와 같은 소리·모양 파일을 가리킨다. 그래서 새 파일 없이 `09-ui.ent`가 MusicService 없는 빌드보다 77,422바이트(스크립트 JSON)만 크다. v0.4.7e 원본은 music과 bootL 두 MusicService가 같은 소리 4개를 따로 저장한다(21.5 MB × 2). 엔트리에서 내보낼 때 오브젝트마다 자원을 복사하기 때문으로 보이며(정적 추정), 메모의 용량 문제와 맞는다. 이 빌드를 엔트리에서 열어 다시 저장하면 자원이 다시 복사될 수 있으니, 릴리스는 파이프라인 결과 파일 그대로 쓴다(PIPELINE.md 규칙과 같음).
+- 넣지 않은 곳: welcomeL(도달하지 않음), poweroff(v0.4.3e에도 없음).
 참고: 이 메모는 `type: "comment"` 블록이라 Claude의 처음 정적 검토에서 빠졌다. 검토할 때는 comment 블록도 읽어야 한다.
    - 새 welcome 인사: 빈 닉네임이면 Guest (503).
 4. **결정 필요 (DoubDu)**
