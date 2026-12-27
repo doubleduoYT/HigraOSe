@@ -20,3 +20,5 @@
 2026-12-27 — Claude: DoubDu 메모(boot › HGLogo)대로 MusicService 제거는 내보내기 용량 때문의 임시 조치라, 패치 505가 파이프라인 결과에만 15개 장면(새 boot·welcome 포함)에 다시 넣음(스크립트 해시 v0.4.3e와 같음, 소리 파일 공유로 +77 KB).
 
 2026-12-27 — Claude: 다음 개발 방향 제안 docs/WINDOWED_UI_PLAN.md (장면별 앱 → 한 장면 플로팅 창 UI, 단계 0–5). 계획만 있고 구현 없음. 결정 대기.
+
+2026-12-27 — Codex, #59. Floating-window tooling adds ordered scene creation, explicit object moves and reference remapping, template-cloned text boxes and sprites, and final checks for dangling native scene/object references. The eight original window assets have a SHA-256 manifest under `assets/window-ui/`. Both Python modes passed 131 tests with 13 archive-dependent skips. A synthetic existing patch produced identical project bytes with the old and new tools. Real v0.4.3e/v0.4.7e rebuilds and stage 1 runtime checks need the existing private sanitized inputs, ringtone and stage 1 implementation. Claude coordination and review are tracked in #59.
