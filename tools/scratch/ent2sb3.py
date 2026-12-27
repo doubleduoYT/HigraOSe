@@ -36,6 +36,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sb3  # noqa: E402
 import textrender as tr  # noqa: E402
 import imgtext  # noqa: E402
+
+HIDDEN_GHOST = 99.9
 from sb3 import lit  # noqa: E402
 
 HANGUL = re.compile('[\uac00-\ud7a3\u3131-\u318e]')
@@ -1006,6 +1008,14 @@ class SpriteCompiler:
         m = self.C.P.broadcast(name)
         return self.T.new('event_whenbroadcastreceived', {'BROADCAST_OPTION': [m[0], m[1]]})
 
+    def hidden_ghost(self, ghost):
+        """Ghost of a sprite that only the pen layer shows: clickable while
+        its Entry transparency is below 100, like Entry."""
+        b = self.T.new('looks_seteffectto', {'EFFECT': ['GHOST', None]})
+        full = self.mul(self.op('operator_lt', ghost, lit(100)), lit(100 - HIDDEN_GHOST))
+        self.T.inp(b, 'VALUE', self.sub(lit(100), full), 'num')
+        return b
+
     def stop(self, what):
         return self.T.new('control_stop', {'STOP_OPTION': [what, None]},
                           mutation={'tagName': 'mutation', 'children': [],
@@ -1156,8 +1166,10 @@ class SpriteCompiler:
                 continue
             ids.append(self.setv(('var', name, vid_), lit(val)))
         if hidden_style:
+            # 99.9, not 100: Scratch never picks a fully ghosted sprite for
+            # clicks, but the pen copy is what shows
             b = T.new('looks_seteffectto', {'EFFECT': ['GHOST', None]})
-            T.inp(b, 'VALUE', lit(100), 'num')
+            T.inp(b, 'VALUE', lit(HIDDEN_GHOST), 'num')
             ids.append(b)
         ids.append(self.vis_update())
         T.script(h, ids)
@@ -1304,19 +1316,27 @@ class SpriteCompiler:
                 self.C.w('unknown message', p(0))
                 return None
             return self.rotating_broadcast(m[0], t == 'message_cast_wait')
+        if t in ('start_scene', 'start_neighbor_scene') and getattr(T, 'scene', None):
+            # a thread whose scene was already left must not move on again;
+            # Entry stops it with the scene (two handlers of one message could
+            # otherwise skip a scene in the same frame)
+            guard = self.if_(self.not_(self.eq(self.gvar('_scene'), lit(T.scene))), [self.stop('this script')])
+        else:
+            guard = None
         if t == 'start_scene':
             idx = self.C.scene_idx.get(p(0))
             if not idx:
                 return None
-            return [self.setv(self.gvar('_scene'), lit(idx)), self.bcast('_goto'), self.stop('this script')]
+            return [guard] * bool(guard) + [self.setv(self.gvar('_scene'), lit(idx)), self.bcast('_goto'), self.stop('this script')]
         if t == 'start_neighbor_scene':
             d = 1 if p(0) == 'next' else -1
             target = self.add(self.gvar('_scene'), lit(d))
             cond = self.and_(self.op('operator_gt', target, lit(0)),
                              self.op('operator_lt', self.add(self.gvar('_scene'), lit(d)),
                                      lit(len(self.C.scenes) + 1)))
-            return self.if_(cond, [self.setv(self.gvar('_scene'), self.add(self.gvar('_scene'), lit(d))),
-                                   self.bcast('_goto'), self.stop('this script')])
+            return [guard] * bool(guard) + [self.if_(cond, [
+                self.setv(self.gvar('_scene'), self.add(self.gvar('_scene'), lit(d))),
+                self.bcast('_goto'), self.stop('this script')])]
         if t == '_if':
             return self.if_(self.cond(p(0), pre), sub(0))
         if t == 'if_else':
@@ -1462,7 +1482,9 @@ class SpriteCompiler:
                 upd = self.chv(vr, v) if t == 'add_effect_amount' else self.setv(vr, v)
                 real = T.new('looks_seteffectto', {'EFFECT': [eff, None]})
                 T.inp(real, 'VALUE', vr, 'num')
-                return [upd, self.if_(self.eq(self.var('_isclone'), lit(1)), [real])]
+                if eff != 'GHOST':
+                    return [upd, self.if_(self.eq(self.var('_isclone'), lit(1)), [real])]
+                return [upd, self.if_(self.eq(self.var('_isclone'), lit(1)), [real], [self.hidden_ghost(vr)])]
             bid = T.new('looks_changeeffectby' if t == 'add_effect_amount' else 'looks_seteffectto',
                         {'EFFECT': [eff, None]})
             T.inp(bid, 'CHANGE' if t == 'add_effect_amount' else 'VALUE', v, 'num')
@@ -1470,6 +1492,7 @@ class SpriteCompiler:
         if t == 'erase_all_effects':
             if T.painted or T.mode == 'dyn':
                 ids = [self.setv(self.var(n_), lit(0)) for n_ in ('_ghost', '_bright', '_color')]
+                ids.append(self.if_(self.eq(self.var('_isclone'), lit(1)), [], [self.hidden_ghost(self.var('_ghost'))]))
                 ids.append(self.if_(self.eq(self.var('_isclone'), lit(1)), [T.new('looks_cleargraphiceffects')]))
                 return ids
             return T.new('looks_cleargraphiceffects')
