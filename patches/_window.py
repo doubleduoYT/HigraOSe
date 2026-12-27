@@ -269,6 +269,20 @@ class Window:
         return stats
 
     # ---- 창 관리자 (§5) -------------------------------------------------------
+    def restore_focus(self, closing_app: int, apps: list[int]) -> dict:
+        """Select the highest open window while the manager lock is held."""
+        b = self.b
+        candidates = []
+        for app in apps:
+            if app == closing_app:
+                continue
+            above = b.compare(self.item("창 층", app), "GREATER", b.get("창 층 대상"))
+            candidates.append(b.guard(b.both(self.state_is(app, 1), above),
+                                      b.set("창 층 대상", self.item("창 층", app)),
+                                      b.set("활성 창", app)))
+        return b.guard(b.state("활성 창", closing_app), b.set("활성 창", 0),
+                       b.set("창 층 대상", 0), *candidates)
+
     def manager_threads(self, apps: list[int], layers: list[float]) -> list[list[dict]]:
         """apps: 이 단계까지 창이 된 앱. layers: 층 올리기에 쓸 층 값(작은 것부터)."""
         b = self.b
@@ -303,11 +317,11 @@ class Window:
                                     *[b.guard(self.state_is(a, 2), *self.shift(a, -OFFSTAGE))],
                                     self.set_item("창 열림", a, 0), self.cast("앱 닫기", a, wait=True),
                                     self.cast("창 보이기", wait=True)),
-                            b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
+                            self.restore_focus(a, apps)] + lock_off())
             # 최소화: 무대 밖으로 (앱은 계속 돈다)
             threads.append([self.on("창 최소화", a)] + lock_on() +
                            [b.guard(self.state_is(a, 1), *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
-                            b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
+                            self.restore_focus(a, apps)] + lock_off())
         return threads
 
     def manager_init(self) -> list[dict]:
@@ -366,13 +380,14 @@ class Frame:
         return scripts
 
     def visibility(self, role: str, x: float, y: float) -> list[dict]:
-        """창 보이기: 열려 있으면 원점 기준 위치로 놓고 보이기. 전체 화면이면 닫기 버튼만 오른쪽 위."""
+        """창 보이기: 열려 있으면 원점 기준 위치로 놓고 보이기. 전체 화면이면 닫기와 최소화 버튼을 오른쪽 위에 둔다."""
         w, b, a = self.w, self.w.b, self.app
         fx, fy, _ = FLOAT[a]
         rel = lambda axis, v: b.calc(w.origin(axis, a), "PLUS", v)  # noqa: E731
         floating = [b.block("locate_xy", rel("x", _num(x - fx)), rel("y", _num(y - fy)), None), b.block("show", None)]
-        if role == "close":
-            full = [b.block("locate_xy", b.number(228), b.number(123), None), b.block("show", None)]
+        if role in ("close", "min"):
+            right = 228 if role == "close" else 206
+            full = [b.block("locate_xy", b.number(right), b.number(123), None), b.block("show", None)]
         else:
             full = [b.block("hide", None)]
         return [w.on("창 보이기"),
