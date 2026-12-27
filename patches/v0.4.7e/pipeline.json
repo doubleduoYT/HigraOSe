@@ -166,7 +166,8 @@
       "issues": [],
       "patches": [
         "v047-window-core",
-        "v047-window-shell"
+        "v047-window-shell",
+        "v047-window-desktop-name"
       ],
       "requires": [
         "fixes",

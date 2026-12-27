@@ -24,3 +24,5 @@
 2026-12-27 — Claude: 창 UI 1단계(셸 창) 패치 601·602와 docs/WINDOW_SPEC.md v2. home을 데스크톱으로, 셸을 떠 있는 창으로(모바일은 전체 화면). 정적 검사 통과, 런타임 확인 전. 도구: ent_patch move_object 추가(#60 일부).
 
 Codex follow-up on stage 1, PR #62: restored focus to the highest open window after close or minimize, added the fullscreen minimize control, and serialized drag movement with manager operations. Python -O ran 137 tests with 13 archive-dependent skips. Private inputs and native EntryJS verification are pending (#59).
+
+Codex follow-up for PR #62: the final stage 1 patch names the existing window scene desktop while retaining its scene ID and position. Synthetic verification covers the scene target and object script bytes. The private stage 1 candidate and native runtime remain to be verified (#59).

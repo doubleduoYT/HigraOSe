@@ -102,6 +102,17 @@ class PatchToolTest(unittest.TestCase):
         with self.assertRaises(ent_patch.PatchError):
             ent_patch.check_integrity(self.p)
 
+    def test_window_desktop_rename_preserves_scene_links(self):
+        self.p["scenes"][0]["name"] = "home"
+        self.p["objects"][0]["name"] = "windowManager"
+        mods = ent_patch.load_patches(ent_patch.PATCH_DIR / "v0.4.7e")
+        patch = next(mod for mod in mods if mod.ID == "v047-window-desktop-name")
+        old_object = copy.deepcopy(self.p["objects"][0])
+        ent_patch.apply_patches(self.p, [patch])
+        self.assertEqual(self.p["scenes"][0], {"id": "sc1", "name": "desktop"})
+        self.assertEqual(self.p["objects"][0], old_object)
+        self.assertEqual(ent_patch.Context(self.p).find("go")[0]["params"][0], "sc1")
+
     def test_patch_modules_load(self):
         mods = ent_patch.load_patches()
         self.assertEqual(len({m.ID for m in mods}), len(mods))
