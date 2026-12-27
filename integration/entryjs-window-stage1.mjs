@@ -1,0 +1,173 @@
+// Native runtime checks for the stage 1 desktop and its shell window.
+import assert from "node:assert/strict";
+
+const SHELL = 1;
+const DESKTOP = "desktop";
+
+export async function checkWindowStage1({ page, project, mobile, selectScene }) {
+  const desktop = project.scenes.find(({ name }) => name === DESKTOP)?.id;
+  const lock = project.scenes.find(({ name }) => name === "lock")?.id;
+  assert.ok(desktop && lock, "Stage 1 needs desktop and lock scenes");
+  const dock = process.env.HIGRA_WINDOW_SHELL_ICON;
+  const unlock = process.env.HIGRA_WINDOW_UNLOCK;
+  const companion = process.env.HIGRA_WINDOW_PROBE_ICON;
+  const probe = Number(process.env.HIGRA_WINDOW_PROBE_APP);
+  assert.ok(dock && unlock && (mobile || (companion && Number.isInteger(probe) && probe >= 2 && probe <= 7)),
+    "Set shell/unlock targets and, on desktop, the second window probe");
+
+  const variable = (name) => {
+    const id = project.variables.find((item) => item.name === name)?.id;
+    assert.ok(id, "Missing WINDOW_SPEC variable: " + name);
+    return id;
+  };
+  const object = (scene, name) => {
+    const id = project.objects.find((item) => item.scene === scene && item.name === name)?.id;
+    assert.ok(id, "Missing stage 1 object: " + name);
+    return id;
+  };
+  async function expectScalar(name, expected) {
+    await page.waitForFunction(({ id, expected }) =>
+      String(Entry.variableContainer.getVariable(id).getValue()) === String(expected),
+    { id: variable(name), expected }, { timeout: 12_000 });
+  }
+  async function expectSlot(name, app, expected) {
+    await page.waitForFunction(({ id, app, expected }) =>
+      Number(Entry.variableContainer.getList(id).getArray()[app - 1]?.data) === expected,
+    { id: variable(name), app, expected }, { timeout: 12_000 });
+  }
+  async function center(id) {
+    await page.waitForFunction((id) => Entry.container.getObject(id)?.entity?.getVisible(),
+      id, { timeout: 8_000 });
+    const box = await page.locator("#workspace canvas").first().boundingBox();
+    assert.ok(box, "Stage canvas is unavailable");
+    const [x, y] = await page.evaluate((id) => {
+      const entity = Entry.container.getObject(id).entity;
+      return [entity.getX(), entity.getY()];
+    }, id);
+    return [box.x + (x + 240) * box.width / 480, box.y + (135 - y) * box.height / 270];
+  }
+  async function press(id) {
+    const args = await center(id);
+    if (mobile) await page.touchscreen.tap(...args);
+    else await page.mouse.click(...args);
+  }
+  async function drag(id, dx, dy) {
+    const [x, y] = await center(id);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x + dx, y + dy, { steps: 8 });
+    } finally {
+      await page.mouse.up();
+    }
+  }
+  const values = (names) => page.evaluate((ids) => ids.map((id) =>
+    Entry.variableContainer.getVariable(id).getValue()), names.map(variable));
+  async function expectCommand(command) {
+    await page.waitForFunction(({ id, command }) =>
+      String(Entry.variableContainer.getList(id).getArray().at(-1)?.data) === command,
+    { id: variable("셸 명령 기록"), command }, { timeout: 12_000 });
+    await shellIdle();
+  }
+  async function shellIdle() {
+    await expectScalar("셸 명령 잠금", 0);
+    await page.waitForFunction((id) => String(Entry.variableContainer.getVariable(id).getValue()).endsWith("$ "),
+      variable("셸 화면 문자열"), { timeout: 15_000 });
+  }
+
+  await selectScene("lock");
+  await press(object(lock, unlock));
+  await page.waitForFunction((id) => Entry.scene.selectedScene.id === id, desktop, { timeout: 12_000 });
+  await expectScalar("창 모드", mobile ? 1 : 0);
+  await expectSlot("창 열림", SHELL, 0);
+  const shellDock = object(desktop, dock);
+  const title = object(desktop, `창 제목 ${SHELL}`);
+  const body = object(desktop, `창 본문 ${SHELL}`);
+  const close = object(desktop, `창 닫기 ${SHELL}`);
+  const minimize = object(desktop, `창 최소화 ${SHELL}`);
+  const shellScreen = object(desktop, "screen");
+  await press(shellDock);
+  await expectSlot("창 열림", SHELL, 1);
+  await expectScalar("활성 창", SHELL);
+  await shellIdle();
+
+  if (mobile) {
+    await expectSlot("창 x", SHELL, 0);
+    await expectSlot("창 y", SHELL, 0);
+    await expectSlot("창 배율", SHELL, 1);
+    const [x, y] = await center(title);
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: [{ x: x - 28, y: y + 24 }],
+      });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await session.detach();
+    }
+    await expectSlot("창 x", SHELL, 0);
+    await expectSlot("창 y", SHELL, 0);
+    await press(shellScreen);
+    await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
+    await page.evaluate(() => {
+      Entry.stage.inputField.value("pwd");
+      Entry.dispatchEvent("canvasInputComplete");
+    });
+    await expectCommand("pwd");
+  } else {
+    const followers = [title, body, close, minimize, shellScreen];
+    const layout = () => page.evaluate((ids) => ids.map((id) => {
+      const entity = Entry.container.getObject(id).entity;
+      return [entity.getX(), entity.getY()];
+    }), followers);
+    const initial = await layout();
+    await drag(title, -30, 30);
+    await page.waitForFunction(({ id, initial }) => {
+      const entity = Entry.container.getObject(id).entity;
+      return Math.hypot(entity.getX() - initial[0], entity.getY() - initial[1]) > 4;
+    }, { id: title, initial: initial[0] }, { timeout: 8000 });
+    const after = await layout();
+    const delta = after[0].map((position, axis) => position - initial[0][axis]);
+    for (const [i, position] of after.entries()) {
+      assert.ok(position.every((axis, j) => Math.abs(axis - initial[i][j] - delta[j]) <= 1),
+        "A visible child did not follow its window");
+    }
+
+    const probeFrame = object(desktop, `창 본문 ${probe}`);
+    const probeTitle = object(desktop, `창 제목 ${probe}`);
+    const ahead = (front, back) => page.waitForFunction(({ front, back }) => {
+      const layer = Entry.stage.selectedObjectContainer;
+      const index = (id) => layer.getChildIndex(Entry.container.getObject(id).entity.object);
+      return index(back) >= 0 && index(front) > index(back);
+    }, { front, back }, { timeout: 8000 });
+    await press(object(desktop, companion));
+    await expectSlot("창 열림", probe, 1);
+    await expectScalar("활성 창", probe);
+    await ahead(probeFrame, title);
+    await ahead(probeTitle, probeFrame);
+    await page.keyboard.press("p");
+    // Wait for the native key queue to settle and confirm the inactive shell received no text.
+    await page.waitForTimeout(250);
+    assert.equal(String((await values(["셸 입력줄"]))[0]), "");
+    await press(shellDock);
+    await expectScalar("활성 창", SHELL);
+    await ahead(body, probeTitle);
+    await ahead(title, body);
+    await page.keyboard.type("pwd");
+    await expectScalar("셸 입력줄", "pwd");
+    await page.keyboard.press("Enter");
+    await expectCommand("pwd");
+  }
+
+  await press(minimize);
+  await expectSlot("창 열림", SHELL, 2);
+  await page.waitForFunction((id) => !Entry.container.getObject(id).entity.getVisible(), shellScreen);
+  await press(shellDock);
+  await expectSlot("창 열림", SHELL, 1);
+  await expectScalar("활성 창", SHELL);
+  await press(close);
+  await expectSlot("창 열림", SHELL, 0);
+  await page.waitForFunction((id) => !Entry.container.getObject(id).entity.getVisible(), shellScreen);
+  console.log(`PASS stage 1 window lifecycle and ${mobile ? "touch fullscreen" : "drag, z-order and shell input"}`);
+}

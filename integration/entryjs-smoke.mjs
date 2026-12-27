@@ -9,7 +9,7 @@ const [upstream, playwright, chromiumPath, root, previews] = process.argv.slice(
 if (!root) throw new Error("usage: node entryjs-smoke.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE");
 const local = (dir, file) => import(pathToFileURL(path.resolve(dir, file)));
 const { serveProject } = await local(upstream, "packages/player/index.ts");
-const { chromium } = await local(".", playwright);
+const { chromium, devices } = await local(".", playwright);
 const project = JSON.parse(readFileSync(path.join(root, "temp/project.json"), "utf8"));
 const urls = new Set(project.objects.flatMap(({ sprite }) =>
   [...(sprite?.pictures ?? []), ...(sprite?.sounds ?? [])].map((item) => item.fileurl),
@@ -27,11 +27,14 @@ for (const url of new Set(template.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/[^'
 
 const server = await serveProject({ project, assets, assetDirs: [], name: "synthetic-smoke",
   cwd: upstream, port: 0, reload: false });
-const browser = await chromium.launch({ executablePath: chromiumPath });
+const windowTest = process.env.HIGRA_WINDOW_STAGE1 === "1";
+const browser = await chromium.launch({ executablePath: chromiumPath,
+  args: windowTest ? ["--disable-gpu", "--disable-accelerated-2d-canvas"] : [],
+});
 try {
   const mobile = process.env.HIGRA_TOUCH === "1";
-  const uiPointer = process.env.HIGRA_COMM_UI_POINTER === "1";
-  const page = await browser.newPage(mobile ? {
+  const uiPointer = windowTest || process.env.HIGRA_COMM_UI_POINTER === "1";
+  const page = await browser.newPage(mobile && windowTest ? devices["iPhone 13"] : mobile ? {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
   } : {});
   const pageErrors = [];
@@ -173,7 +176,11 @@ try {
     console.log("PASS UI pointer: message open, compose, page, select, cancel, delete and close");
   }
 
-  if (uiPointer) {
+  if (windowTest) {
+    const { checkWindowStage1 } = await import("./entryjs-window-stage1.mjs");
+    await checkWindowStage1({ page, project, mobile, selectScene: scene });
+    assert.equal(pageErrors.length, 0, "Entry runtime errors during window checks");
+  } else if (uiPointer) {
     await checkUiPointer();
   } else {
     // Let the stock boot script and the native seed-list reset finish before

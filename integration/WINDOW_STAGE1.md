@@ -1,0 +1,25 @@
+# Stage 1 window runtime checks
+
+Run both desktop and mobile cases against the unpacked private stage 1 build
+with the same pinned local EntryJS player used by the existing smoke suite.
+The test enters lock through the harness and uses a real pointer to follow
+the unlock route into desktop. It expects a disposable second window fixture
+in the desktop build to exercise two-window ordering and keyboard focus.
+
+```sh
+HIGRA_WINDOW_STAGE1=1 HIGRA_TOUCH=0 \
+  HIGRA_WINDOW_UNLOCK="$UNLOCK_OBJECT" HIGRA_WINDOW_SHELL_ICON="$SHELL_DOCK_OBJECT" \
+  HIGRA_WINDOW_PROBE_ICON="$PROBE_DOCK_OBJECT" HIGRA_WINDOW_PROBE_APP="$PROBE_APP_INDEX" \
+  node integration/entryjs-smoke.mjs TESS_DIR PLAYWRIGHT_ENTRY CHROMIUM EXTRACTED_TREE
+```
+
+Set `HIGRA_TOUCH=1` for the iPhone viewport case. It tests fullscreen
+coordinates and scale, ignored touch dragging, and the mobile shell prompt.
+The desktop case tests the title drag, movement of the visible shell parts,
+stacking in both directions, keyboard routing and the native shell history.
+Both modes check the minimized, reopened and closed state and check for
+Entry runtime errors. The runner expects local synthetic commands only.
+
+Record the input and generated candidate SHA-256 values, result and EntryJS
+version in the stage 1 PR. Run the agreed UT3 regressions on the stage 1 build
+and record official Offline checks separately.
