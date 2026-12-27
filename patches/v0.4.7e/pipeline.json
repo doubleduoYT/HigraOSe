@@ -186,6 +186,25 @@
         "input",
         "ui"
       ]
+    },
+    {
+      "name": "window_cleanup",
+      "issues": [],
+      "patches": [
+        "v047-window-cleanup"
+      ],
+      "requires": [
+        "fixes",
+        "privacy",
+        "shell",
+        "communications",
+        "phone",
+        "messages",
+        "system",
+        "input",
+        "ui",
+        "window"
+      ]
     }
   ]
 }

@@ -102,6 +102,148 @@ class PatchToolTest(unittest.TestCase):
         with self.assertRaises(ent_patch.PatchError):
             ent_patch.check_integrity(self.p)
 
+    def test_window_move_remaps_native_slots_and_preserves_identity(self):
+        self.p["scenes"][0]["metadata"] = {"editor": ["synthetic"]}
+        self.p["objects"][0]["entity"] = {"x": 20}
+        self.p["variables"][0]["object"] = "o1"
+        target = blk("coord", "coordinate_object", [None, "o2", None, "x"])
+        tagged = blk("count", "get_block_count", ["scene-sc1"])
+        literal = blk("raw", "text", ["o2"])
+        self.ctx.add_thread(self.ctx.object("main", "bot"), [
+            self.ctx.clone(self.ctx.find("h1")[0]), blk("display", "test_reporters", [target, tagged, literal]),
+        ])
+        desktop = self.ctx.add_scene("desktop", template="main", before="lock")
+        self.assertEqual([s["name"] for s in self.p["scenes"]], ["main", "desktop", "lock"])
+        self.assertEqual(self.p["scenes"][1]["metadata"], self.p["scenes"][0]["metadata"])
+        self.assertIsNot(self.p["scenes"][1]["metadata"], self.p["scenes"][0]["metadata"])
+        moved = self.ctx.move_object("main", "bot", "desktop", new_name="shell",
+                                    scene_refs={"sc1": desktop}, object_refs={"o2": "o1"},
+                                    transform=lambda entity: entity.update(x=10))
+        self.ctx.delete_scene("main")
+        self.ctx.flush()
+        ent_patch.check_integrity(self.p)
+        self.assertEqual(moved.owner["id"], self.p["variables"][0]["object"])
+        self.assertEqual(moved.owner["entity"]["x"], 10)
+        self.assertIs(self.ctx.object("desktop", "shell"), moved)
+        self.assertEqual(self.ctx.find("go")[0]["params"][0], desktop)
+        self.assertEqual(target["params"][1], "o1")
+        self.assertEqual(tagged["params"][0], "scene-" + desktop)
+        self.assertEqual(literal["params"][0], "o2")
+
+    def test_window_removal_rejects_references_and_requires_empty_scene(self):
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.delete_scene("main")
+        self.ctx.move_object("main", "bot", "lock", before="other")
+        self.assertEqual([o["name"] for o in self.p["objects"]], ["bot", "other"])
+        self.ctx.delete_scene("main")
+        self.ctx.flush()
+        with self.assertRaisesRegex(ent_patch.PatchError, "go"):
+            ent_patch.check_integrity(self.p)
+
+    def test_window_removal_rejects_object_target_and_scoped_list(self):
+        self.p["variables"][0]["object"] = "o2"
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.remove_object("lock", "other")
+        del self.p["variables"][0]["object"]
+        self.ctx.add_thread(self.ctx.object("main", "bot"), [
+            self.ctx.clone(self.ctx.find("h1")[0]),
+            blk("aim", "locate", ["o2", None]),
+        ])
+        self.ctx.remove_object("lock", "other")
+        self.ctx.flush()
+        with self.assertRaisesRegex(ent_patch.PatchError, "aim"):
+            ent_patch.check_integrity(self.p)
+
+    def test_new_object_targets_and_native_sentinels(self):
+        self.ctx.add_thread(self.ctx.object("main", "bot"), [
+            self.ctx.clone(self.ctx.find("h1")[0]),
+            blk("mouse", "locate", ["mouse", None]),
+            blk("self", "create_clone", ["self", None]),
+            blk("tag", "get_block_count", ["object-o2"]),
+        ])
+        self.ctx.flush()
+        ent_patch.check_integrity(self.p)
+        self.ctx.find("tag")[0]["params"][0] = "object-missing"
+        self.ctx.flush()
+        with self.assertRaisesRegex(ent_patch.PatchError, "tag"):
+            ent_patch.check_integrity(self.p)
+        # Previously broken dropdowns survive old patches, while new occurrences fail.
+        ent_patch.apply_patches(self.p, [])
+        class AddInvalid:
+            ID = "new-broken-reference"
+
+            @staticmethod
+            def apply(ctx):
+                ctx.add_thread(ctx.object("lock", "other"), [
+                    ctx.clone(ctx.find("h1")[0]), ctx.clone(ctx.find("tag")[0]),
+                ])
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.apply_patches(self.p, [AddInvalid])
+
+    def test_clone_textbox_into_empty_scene_preserves_native_shape(self):
+        template = self.p["objects"][0]
+        template.update(objectType="textBox", text="old", entity={"text": "old", "x": 0, "fontSize": 16})
+        scene = self.ctx.add_scene("desktop", template="main")
+        clone = self.ctx.clone_textbox("main", "bot", "desktop", "title", text="Shell", x=5)
+        self.assertEqual(clone.owner["scene"], scene)
+        self.assertEqual(clone.owner["entity"], {"text": "Shell", "x": 5, "fontSize": 16})
+        self.assertEqual(clone.owner["text"], "Shell")
+        self.assertEqual(clone.threads, [])
+        self.assertEqual(template["text"], "old")
+
+    def test_window_manifest_clone_uses_existing_sprite_format(self):
+        template = self.p["objects"][0]
+        template.update(objectType="sprite", entity={"width": 10, "height": 12, "regX": 5, "regY": 6})
+        template["sprite"] = {"pictures": [{"id": "old", "filename": "old", "dimension": {"scaleX": 1}}]}
+        template["selectedPictureId"] = "old"
+        pictures = ent_patch.load_pictures(ent_patch.PATCH_DIR, "assets/window-ui/manifest.json")
+        clone = self.ctx.new_object_from("main", "bot", "lock", "frame", picture=pictures["frame"])
+        sprite, = clone.owner["sprite"]["pictures"]
+        self.assertEqual(sprite["id"], clone.owner["selectedPictureId"])
+        self.assertEqual(sprite["dimension"], {"width": 800, "height": 460, "scaleX": 1})
+        self.assertEqual(clone.owner["entity"]["regX"], 400)
+        self.assertEqual(template["selectedPictureId"], "old")
+        self.ctx.flush()
+        ent_patch.check_integrity(self.p)
+
+    def test_window_stage_names_support_underscores_and_reject_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pipeline.json"
+            stage = {"name": "music_window", "patches": ["music"]}
+            path.write_text(json.dumps({"stages": [stage]}))
+            self.assertEqual(ent_patch.load_pipeline(path.parent)["stages"], [stage])
+            stage["name"] = "../music"
+            path.write_text(json.dumps({"stages": [stage]}))
+            with self.assertRaises(ent_patch.PatchError):
+                ent_patch.load_pipeline(path.parent)
+
+    def test_template_copies_a_block_from_the_project(self):
+        original = self.ctx.find("if1")[0]
+        clone = self.ctx.template("if_else")
+        self.assertNotEqual(original["id"], clone["id"])
+        self.assertNotEqual(original["params"][0]["id"], clone["params"][0]["id"])
+        with self.assertRaises(ent_patch.PatchError):
+            self.ctx.template("unknown_block")
+
+    def test_external_template_drops_source_params_and_checks_hash(self):
+        from unittest.mock import patch
+
+        source = Path("synthetic-template.ent")
+        original = blk("front", "change_object_index", ["FRONT", None])
+        fixture = project()
+        fixture["objects"][0]["script"] = json.dumps([[original]])
+        with patch.object(ent_privacy, "sha256_file", return_value="wrong"):
+            with self.assertRaisesRegex(ent_patch.PatchError, "SHA-256"):
+                self.ctx.template("change_object_index", source=source)
+        with patch.object(ent_privacy, "sha256_file", return_value=ent_patch.WINDOW_TEMPLATE_SHA256), \
+             patch.object(ent_privacy, "read_project_bytes", return_value=json.dumps(fixture).encode()) as read:
+            first = self.ctx.template("change_object_index", source=source)
+            second = self.ctx.template("change_object_index", source=source)
+            read.assert_called_once_with(source)
+        self.assertEqual(first["params"], [None, None])
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertNotEqual(first["id"], original["id"])
+
     def test_patch_modules_load(self):
         mods = ent_patch.load_patches()
         self.assertEqual(len({m.ID for m in mods}), len(mods))

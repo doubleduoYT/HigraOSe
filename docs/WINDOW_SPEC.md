@@ -214,3 +214,18 @@ DoubDu가 엔트리에서 1–3단계 후보를 실행한 화면(셸·전화·�
 - 런타임에서 볼 것: opclAnim 그림이 창 크기와 맞는지(그림 비율이 창과 달라 가장자리가 남거나 모자랄 수 있음), 닫기 애니메이션이 창 내용이 사라지는 것과 같이 자연스러운지.
 
 - 결과: `window` 단계 sha256 `b16cd5cca0dd358ae050a40309abd3c589f6b82c634023142b2b2c49e7bdf6ad` (변경 1165건, 601–609). 앞 9단계 그대로. 후보 20개 검증 통과, 창 부품 142개 정적 검사 통과, 창이 된 12개 장면으로 가는 블록 0개(남은 것은 MusicService·MusicSpectrumDriver뿐).
+
+## 17. 5단계: 정리 (610)
+
+- 도구: Codex의 #61(`codex/window-ui-tooling`)을 합쳤다. `move_object`는 Codex 것으로 바꿨다(같은 동작). 합친 뒤 앞 10단계 출력이 바이트까지 같은 것을 확인했다. `delete_scene`·`remove_object`는 #61 것을 쓴다.
+- `610_window_cleanup.py`(파이프라인 단계 `window_cleanup`): shell·music·call·mesg·more·powermenu·hgai1–6에 남은 MusicService·MusicSpectrumDriver를 지우고 장면 12개를 지운다. 먼저 프로젝트 전체에서 지울 장면·오브젝트 ID를 가리키는 매개변수가 없는지 확인한다.
+- 남는 장면: boot, welcome, home, poweroff, lock, bootL, welcomeL. **bootL·welcomeL은 남긴다**: 새 boot에 welcomeL로 가는 블록이 있고(DoubDu가 "그대로 두기"로 정한 부분), 지울지는 DoubDu가 정한다.
+- MusicService는 boot·welcome·home·lock·bootL에 하나씩 남는다(장면을 오가도 음악이 이어지게).
+
+## 18. 애니메이션 다듬기 (609 수정, 사용자 요청)
+
+- 열기: 18단계, 남은 거리의 1/4씩 감속, 투명도 40 → 0을 함께. 끝에 창 자리·크기에 정확히 맞추고 `창 열기`. 창이 다 그려질 때(`창 열림 = 1`, `창 관리 중 = 0`)까지 남았다가 5단계에 걸쳐 사라진다. 예전에는 끝에서 바로 숨어 창이 그려지는 몇 프레임 동안 빈 화면이 보일 수 있었다.
+- 닫기: 16단계, 1/4씩 감속, 투명도 0 → 90을 함께.
+- 셸·전화·문자의 예전 열기 스레드는 몸통을 같은 애니메이션으로 바꾸고, 첫 블록(`3 = 1`)은 둔다.
+
+- 결과(610 포함, 609 다듬기 반영): `window` sha256 `e2ccc419a1ddc6096fd2481f4a97c98d3fad50c7bfc83cbb81f760c0896aca90`, `window_cleanup` sha256 `e6be08769becc8719736b5e50aaecc507f40597278f39653ce89ab24492b250b`. 앞 9단계 그대로. 후보 22개 검증 통과. 장면 7개(boot, welcome, home, poweroff, lock, bootL, welcomeL), MusicService는 boot·welcome·home·lock·bootL에 하나씩.

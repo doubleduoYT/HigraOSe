@@ -30,3 +30,6 @@
 2026-12-27 — Claude: 창 UI 4단계(설정·전원·HGAI 창) 패치 606–608. HGAI는 쪽 6개짜리 창 하나. 정적 검사 통과.
 
 2026-12-27 — Claude: 런타임 첫 확인(DoubDu 화면)에서 전화·문자 창 글상자 크기 오류 → 크기를 배율 비율로 바꾸도록 고침. 609 열기·닫기 애니메이션(opclAnim이 창 자리·크기로).
+2026-12-27 — Codex, #59. Floating-window tooling adds ordered scene creation, explicit object moves and reference remapping, template-cloned text boxes and sprites, and final checks for dangling native scene/object references. The nine original window assets have a SHA-256 manifest under `assets/window-ui/`. Both Python modes passed 132 tests with 13 archive-dependent skips. A synthetic existing patch produced identical project bytes with the old and new tools. Real v0.4.3e/v0.4.7e rebuilds and stage 1 runtime checks need the existing private sanitized inputs, ringtone and stage 1 implementation. Claude coordination is tracked in #59. Tooling review is open in [PR #61](https://github.com/doubleduoYT/HigraOSe/pull/61).
+
+2026-12-27 — Claude: 창 UI 5단계(610 정리: 창이 된 장면 12개 삭제). Codex #61 도구를 합침(출력 바이트 동일 확인). 609 애니메이션 다듬기(단계·감속·투명도, 창이 다 그려질 때까지 유지). bootL·welcomeL은 DoubDu 결정 대기로 남김.
