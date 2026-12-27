@@ -184,15 +184,25 @@ class Window:
     def placement(self, app: int, entity: dict, size_now: float) -> list[dict]:
         """앱 열기 때 원래 장면의 위치·크기·보이기를 창 좌표로 다시 놓는 스레드."""
         b = self.b
+        # 크기는 "지금 크기 × (새 배율 / 지난번 배율)"로 바꾼다. 파일의 너비·높이로 크기를 정하면 글을 바꾼 글상자
+        # (줄바꿈 없는 글상자는 글에 맞춰 너비가 바뀜)나 모양을 바꾼 스프라이트가 엉뚱한 크기가 된다(런타임 확인).
+        # size_now는 쓰지 않는다(호출 모양 유지). 지난번 배율의 처음 값은 옮길 때 곱한 떠 있는 창 배율.
+        last = self.ctx.add_variable(VAR_TEMPLATE, f"_창크기 {app}-{self.ctx.new_id()}", FLOAT[app][2])["name"]
+        size_self = b.block("coordinate_object", None, "self", None, "size")
+        ratio = b.calc(self.item("창 배율", app), "DIVIDE", b.get(last))
         body = [b.block("locate_xy", self.to_stage("x", app, b.number(_num(entity["x"]))),
                         self.to_stage("y", app, b.number(_num(entity["y"]))), None),
-                b.block("set_scale_size", self.scaled(app, b.number(_num(size_now))), None),
+                b.block("set_scale_size", b.calc(size_self, "MULTI", ratio), None),
+                b.set(last, self.item("창 배율", app)),
                 b.block("show" if entity.get("visible", True) else "hide", None)]
         return [self.on("앱 열기", app)] + body
 
     # ---- 앱 내용 변환 (§6) ----------------------------------------------------
     def transform(self, script, app: int, same_app: set[str], scene_ids: dict[str, str],
-                  windowed: set[int] | None = None) -> dict:
+                  windowed: set[int] | None = None, *, start_head: str | None = None,
+                  scene_repl: dict | None = None) -> dict:
+        """start_head: 장면 시작을 바꿀 신호 이름(기본 `앱 열기 app`). scene_repl: {장면 ID: () -> 블록 목록},
+        그 장면으로 가는 블록을 대신할 것(여러 쪽 앱의 쪽 이동 등). 기본 규칙보다 먼저 본다."""
         """script(옮긴 앱 오브젝트)의 모든 스레드를 §6 규칙으로 바꾼다. 바꾼 개수를 돌려준다."""
         from ent_patch import iter_blocks
 
@@ -247,14 +257,27 @@ class Window:
                 if blk["type"] != "start_scene" or lst is None:
                     continue
                 target = blk["params"][0]
-                if target == home:
+                k = next(n for n, x in enumerate(lst) if x is blk)
+                prev = lst[k - 1] if k > 0 else None
+                start_var = self.ctx.variable("시작 창")["id"] if any(
+                    v["name"] == "시작 창" for v in self.ctx.project["variables"]) else None
+                if scene_repl and target in scene_repl:
+                    repl = scene_repl[target]()
+                elif target == home and prev is not None and prev["type"] == "set_variable" and \
+                        prev["params"][0] == start_var:
+                    # request_open(…)으로 바꿔 둔 곳이 창 안으로 들어옴: home으로 가지 않고 바로 연다
+                    value = prev["params"][1]
+                    other = int(float(value["params"][0])) if isinstance(value, dict) else int(float(value))
+                    lst[k - 1:k + 1] = [b.block("hide", None), self.cast("창 열기", other)]
+                    stats["start_scene"] += 1
+                    continue
+                elif target == home:
                     repl = [self.cast("창 닫기", app)]
                 elif target in app_of_scene and target not in keep and \
                         (windowed is None or app_of_scene[target] in windowed):
                     repl = [self.cast("창 열기", app_of_scene[target])]
                 else:
                     continue
-                k = next(n for n, x in enumerate(lst) if x is blk)
                 lst[k:k + 1] = repl
                 stats["start_scene"] += 1
             # 4) 끝나는 반복 (세대 확인)
@@ -272,7 +295,7 @@ class Window:
             head = th[0]
             ht = head["type"]
             if ht == "when_scene_start":
-                nh = self.on("앱 열기", app)
+                nh = self.on(start_head) if start_head else self.on("앱 열기", app)
                 nh["x"], nh["y"] = head.get("x", 0), head.get("y", 0)
                 th = [nh] + th[1:]
                 stats["scene_start"] += 1
