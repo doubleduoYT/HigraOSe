@@ -23,3 +23,7 @@ Entry runtime errors. The runner expects local synthetic commands only.
 Record the input and generated candidate SHA-256 values, result and EntryJS
 version in the stage 1 PR. Run the agreed UT3 regressions on the stage 1 build
 and record official Offline checks separately.
+
+Set `HIGRA_WINDOW_STAGE1_DIAGNOSTIC=1` for the initial PR #62 build. It runs
+against home and permits a single-window desktop and hidden mobile window
+controls. A diagnostic pass does not satisfy the stage 1 release gate.
