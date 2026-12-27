@@ -125,6 +125,14 @@ class Context:
             self.expect(b["type"] == type_, f"블록 {block_id}: 타입 {b['type']} != {type_}")
         return hits[0]
 
+    def find_in(self, script: Script, block_id: str, type_: str | None = None) -> tuple[dict, list | None, int]:
+        """한 오브젝트(또는 함수) 안에서만 블록 ID로 찾는다. 장면 복사로 ID가 겹친 프로젝트용."""
+        hits = [(b, lst, i) for th in script.threads for b, lst, i in iter_blocks(th) if b["id"] == block_id]
+        self.expect(len(hits) == 1, f"{script.label} 안의 블록 {block_id}: {len(hits)}개")
+        if type_ is not None:
+            self.expect(hits[0][0]["type"] == type_, f"블록 {block_id}: 타입 {hits[0][0]['type']} != {type_}")
+        return hits[0]
+
     def variable(self, name: str) -> dict:
         hits = [v for v in self.project["variables"] if v["name"] == name]
         self.expect(len(hits) == 1, f"변수 '{name}': {len(hits)}개")
@@ -351,19 +359,34 @@ def load_patches(directory: Path = PATCH_DIR) -> list:
     return mods
 
 
+def duplicate_block_ids(project: dict) -> set[str]:
+    """이미 겹쳐 있는 블록 ID. 엔트리에서 오브젝트를 다른 장면으로 복사하면 블록 ID가
+    그대로 남는다(v0.4.7e의 boot/bootL, welcome/welcomeL). 패치는 이 중복을 늘리지 않아야 한다."""
+    seen: set[str] = set()
+    dups: set[str] = set()
+    sources = [o["script"] for o in project["objects"]] + [f["content"] for f in project.get("functions", [])]
+    for src in sources:
+        for th in json.loads(src):
+            for b, _, _ in iter_blocks(th):
+                (dups if b["id"] in seen else seen).add(b["id"])
+    return dups
+
+
 def apply_patches(project: dict, mods: list) -> list[dict]:
     log: list[dict] = []
+    allowed = duplicate_block_ids(project)
     for mod in mods:
         ctx = Context(project, mod.ID)
         mod.apply(ctx)
         ctx.flush()
         log.extend(ctx.log)
-    check_integrity(project)
+    check_integrity(project, allowed)
     return log
 
 
-def check_integrity(project: dict) -> None:
-    """패치 뒤 기본 무결성: 블록 ID 중복 없음, 함수·변수·장면 참조가 존재."""
+def check_integrity(project: dict, allowed_dups: set[str] | frozenset = frozenset()) -> None:
+    """패치 뒤 기본 무결성: 블록 ID 중복 없음(입력에 이미 있던 중복 `allowed_dups`만 허용),
+    함수·변수·장면 참조가 존재."""
     funcs = {f["id"] for f in project.get("functions", [])}
     var_ids = {v["id"] for v in project["variables"]}
     scenes = {s["id"] for s in project["scenes"]}
@@ -382,7 +405,7 @@ def check_integrity(project: dict) -> None:
     for src in sources:
         for th in json.loads(src):
             for b, _, _ in iter_blocks(th):
-                if b["id"] in seen:
+                if b["id"] in seen and b["id"] not in allowed_dups:
                     raise PatchError(f"블록 ID 중복: {b['id']}")
                 seen.add(b["id"])
                 t = b["type"]

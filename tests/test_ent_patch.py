@@ -1,6 +1,7 @@
 """ent_patch 단위 테스트 (합성 프로젝트 — 실제 데이터 아님, 도구 로직만 검증)."""
 from __future__ import annotations
 
+import copy
 import json
 import sys
 import tempfile
@@ -194,6 +195,29 @@ class PatchToolTest(unittest.TestCase):
         ctx.flush()
         with self.assertRaises(ent_patch.PatchError):
             ent_patch.check_integrity(p)
+
+
+    def test_preexisting_duplicate_ids_allowed_but_not_new_ones(self):
+        """장면 복사로 이미 겹친 블록 ID는 허용하되, 패치가 새로 만든 중복은 막는다."""
+        p = project()
+        p["objects"].append({"id": "o3", "name": "bot", "scene": "sc2", "script": p["objects"][0]["script"]})
+        dups = ent_patch.duplicate_block_ids(p)
+        self.assertIn("if1", dups)
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_integrity(p)
+        ent_patch.check_integrity(p, dups)
+        ctx = ent_patch.Context(p, "t")
+        with self.assertRaises(ent_patch.PatchError):
+            ctx.find("t1")  # 두 오브젝트에 있음
+        s = ctx.object("lock", "bot")
+        b, lst, i = ctx.find_in(s, "go", "start_scene")
+        self.assertEqual(b["params"][0], "sc1")
+        b2, _, _ = ctx.find_in(ctx.object("lock", "other"), "z1")
+        lst.append(copy.deepcopy(b2))  # 새 중복
+        ctx.touch(s, "insert", "z1")
+        ctx.flush()
+        with self.assertRaises(ent_patch.PatchError):
+            ent_patch.check_integrity(p, dups)
 
 
 if __name__ == "__main__":
