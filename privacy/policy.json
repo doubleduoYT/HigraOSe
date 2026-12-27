@@ -533,6 +533,31 @@
         "origin": "keep"
       },
       "nickname": "keep"
+    },
+    "3f555a68e99a2e5703e34f7a729b27307c98b8f95884abfda46a46cd8d3b78f5": {
+      "file": "HigraOS-Beta-v0.4.7e.ent",
+      "variables": {
+        "xgsl": {
+          "name": "accList",
+          "kind": "list",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "클라우드 리스트. v0.4.3e와 같음: welcomeL 시작 버튼이 get_nickname()을 추가함 (welcomeL은 v0.4.7e에서 도달하지 않음)"
+        },
+        "cn75": {
+          "name": "Ban list",
+          "kind": "list",
+          "action": "clear",
+          "category": "user-data",
+          "reason": "v0.4.7e 새 실시간 리스트. 블록이 읽거나 쓰지 않음(정적). 다른 사용자 이름이 들어갈 수 있는 용도라 비움"
+        }
+      },
+      "top_level": {
+        "user": "keep",
+        "parent": "keep",
+        "origin": "keep"
+      },
+      "nickname": "keep"
     }
   }
 }

@@ -1,0 +1,165 @@
+{
+  "description": "v0.4.3e 파이프라인을 v0.4.7e 정리본에 적용. fixes 단계(v0.4.7e 수정) 뒤에 기준 단계를 같은 순서로. 모든 단계는 fixes를 전제로 한다.",
+  "base": "..",
+  "baseline_config": "baseline.json",
+  "baseline": {
+    "file": "HigraOS-Beta-v0.4.7e-public.ent",
+    "source_sha256": "3f555a68e99a2e5703e34f7a729b27307c98b8f95884abfda46a46cd8d3b78f5",
+    "sha256": "8a2b8d938983d946beb52c8a577948bc0a966d3c2cb9572fb1690d41f174f314",
+    "generator": "tools/ent_sanitize.py + privacy/policy.json (v0.4.7e 항목)",
+    "status": "후보 (DoubDu 승인 전)"
+  },
+  "ringtone": {
+    "file": "temp/b9/74/sound/b974b67cmlwc92ct0006a2c943544mdp.mp3",
+    "sha256": "7695cad4001079bd2af64c269ff3700c4d977bb9b2e6549b3881a4adf5842149",
+    "bytes": 47065
+  },
+  "skipped": {
+    "privacy-guest-fallback": "v0.4.7e에서는 v047-welcome-guest-greeting이 새 welcome에 같은 수정을 함. 예전 welcomeL은 도달하지 않음"
+  },
+  "stages": [
+    {
+      "name": "fixes",
+      "issues": [
+        19
+      ],
+      "patches": [
+        "v047-boot-logo-spin-ends",
+        "v047-boot-entrybot-bad-repeat",
+        "v047-welcome-guest-greeting",
+        "v047-shell-scene-targets",
+        "v047-restore-music-service"
+      ]
+    },
+    {
+      "name": "privacy",
+      "issues": [
+        19
+      ],
+      "patches": [
+        "privacy-no-nickname-collection"
+      ],
+      "requires": [
+        "fixes"
+      ]
+    },
+    {
+      "name": "shell",
+      "issues": [
+        8,
+        13,
+        9,
+        12,
+        10
+      ],
+      "patches": [
+        "ki004-mobile-shell-input",
+        "mobile-shell-modal-guard",
+        "ki009-debug-overlay",
+        "ki005-keyboard-modifiers",
+        "ki008-lock-command",
+        "ki006-dedupe-and-version"
+      ],
+      "requires": [
+        "fixes"
+      ]
+    },
+    {
+      "name": "communications",
+      "issues": [
+        17,
+        22,
+        23
+      ],
+      "patches": [
+        "local-contacts"
+      ],
+      "requires": [
+        "fixes"
+      ]
+    },
+    {
+      "name": "phone",
+      "issues": [
+        22
+      ],
+      "patches": [
+        "phone-state",
+        "phone-ui",
+        "phone-logic",
+        "phone-back-after-finish",
+        "phone-music-last-action"
+      ],
+      "requires": [
+        "fixes",
+        "communications"
+      ]
+    },
+    {
+      "name": "messages",
+      "issues": [
+        23
+      ],
+      "patches": [
+        "messages-state",
+        "messages-ui",
+        "messages-logic",
+        "messages-submit-waits-for-lock",
+        "messages-overflow-notice"
+      ],
+      "requires": [
+        "fixes",
+        "communications"
+      ]
+    },
+    {
+      "name": "system",
+      "issues": [
+        11,
+        14,
+        42
+      ],
+      "patches": [
+        "vfs-paths",
+        "boot-scratch",
+        "shell-print-lock"
+      ],
+      "requires": [
+        "fixes"
+      ]
+    },
+    {
+      "name": "input",
+      "issues": [
+        42,
+        44
+      ],
+      "patches": [
+        "shell-key-queue",
+        "shell-command-lock"
+      ],
+      "requires": [
+        "fixes",
+        "shell"
+      ]
+    },
+    {
+      "name": "ui",
+      "issues": [
+        22,
+        23
+      ],
+      "patches": [
+        "phone-ui-redesign",
+        "messages-ui-redesign"
+      ],
+      "requires": [
+        "fixes",
+        "communications",
+        "phone",
+        "messages"
+      ],
+      "pictures": "assets/comm-ui/manifest.json"
+    }
+  ]
+}

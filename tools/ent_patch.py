@@ -71,13 +71,20 @@ class Script:
 
 
 class Context:
-    def __init__(self, project: dict, patch_id: str = ""):
+    def __init__(self, project: dict, patch_id: str = "", legacy_scenes: frozenset[str] = frozenset(),
+                 aliases: dict[str, str] | None = None):
         self.project = project
         self.patch_id = patch_id
+        # 도달하지 않는 예전 장면(v0.4.7e의 bootL·welcomeL). 블록 ID가 새 장면과 겹치므로
+        # find()는 이 장면 밖의 블록을 먼저 고르고, 밖에 없을 때만 이 장면 안을 본다.
+        self.legacy_scenes = frozenset(legacy_scenes)
         self.scenes = {s["id"]: s["name"] for s in project["scenes"]}
         self.scripts: list[Script] = []
+        # aliases: 이 프로젝트의 "장면 › 오브젝트" → 패치가 쓰는 기준 버전 이름 (baseline.json)
+        aliases = aliases or {}
         for o in project["objects"]:
-            self.scripts.append(Script(o, "script", f"{self.scenes.get(o['scene'], '?')} › {o['name']}"))
+            label = f"{self.scenes.get(o['scene'], '?')} › {o['name']}"
+            self.scripts.append(Script(o, "script", aliases.get(label, label)))
         for f in project.get("functions", []):
             self.scripts.append(Script(f, "content", f"func_{f['id']}"))
         self._counter = 0
@@ -119,10 +126,24 @@ class Context:
                 for b, lst, i in iter_blocks(th):
                     if b["id"] == block_id:
                         hits.append((b, lst, i, s))
+        if len(hits) > 1 and self.legacy_scenes:
+            live = [h for h in hits if not self._is_legacy(h[3])]
+            hits = live or hits
         self.expect(len(hits) == 1, f"블록 {block_id}: {len(hits)}개")
         b = hits[0][0]
         if type_ is not None:
             self.expect(b["type"] == type_, f"블록 {block_id}: 타입 {b['type']} != {type_}")
+        return hits[0]
+
+    def _is_legacy(self, script: "Script") -> bool:
+        return script.key == "script" and self.scenes.get(script.owner["scene"]) in self.legacy_scenes
+
+    def find_in(self, script: Script, block_id: str, type_: str | None = None) -> tuple[dict, list | None, int]:
+        """한 오브젝트(또는 함수) 안에서만 블록 ID로 찾는다. 장면 복사로 ID가 겹친 프로젝트용."""
+        hits = [(b, lst, i) for th in script.threads for b, lst, i in iter_blocks(th) if b["id"] == block_id]
+        self.expect(len(hits) == 1, f"{script.label} 안의 블록 {block_id}: {len(hits)}개")
+        if type_ is not None:
+            self.expect(hits[0][0]["type"] == type_, f"블록 {block_id}: 타입 {hits[0][0]['type']} != {type_}")
         return hits[0]
 
     def variable(self, name: str) -> dict:
@@ -351,19 +372,62 @@ def load_patches(directory: Path = PATCH_DIR) -> list:
     return mods
 
 
-def apply_patches(project: dict, mods: list) -> list[dict]:
+def duplicate_block_ids(project: dict) -> set[str]:
+    """이미 겹쳐 있는 블록 ID. 엔트리에서 오브젝트를 다른 장면으로 복사하면 블록 ID가
+    그대로 남는다(v0.4.7e의 boot/bootL, welcome/welcomeL). 패치는 이 중복을 늘리지 않아야 한다."""
+    seen: set[str] = set()
+    dups: set[str] = set()
+    sources = [o["script"] for o in project["objects"]] + [f["content"] for f in project.get("functions", [])]
+    for src in sources:
+        for th in json.loads(src):
+            for b, _, _ in iter_blocks(th):
+                (dups if b["id"] in seen else seen).add(b["id"])
+    return dups
+
+
+def load_baseline(path: str | Path | None) -> dict:
+    """다른 기준 버전용 설정: legacy_scenes(도달하지 않는 예전 장면), aliases(오브젝트 이름 대응)."""
+    if not path:
+        return {"legacy_scenes": [], "aliases": {}}
+    cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+    unknown = set(cfg) - {"input_sha256", "legacy_scenes", "aliases", "note"}
+    if unknown:
+        raise PatchError(f"baseline 설정에 모르는 키: {sorted(unknown)}")
+    cfg.setdefault("legacy_scenes", [])
+    cfg.setdefault("aliases", {})
+    return cfg
+
+
+def check_baseline(project: dict, cfg: dict) -> None:
+    labels = {f"{s['name']} › {o['name']}" for s in project["scenes"] for o in project["objects"] if o["scene"] == s["id"]}
+    names = {s["name"] for s in project["scenes"]}
+    for sc in cfg["legacy_scenes"]:
+        if sc not in names:
+            raise PatchError(f"baseline: 없는 장면 {sc}")
+    for src, dst in cfg["aliases"].items():
+        if src not in labels:
+            raise PatchError(f"baseline: 없는 오브젝트 {src}")
+        if dst in labels:
+            raise PatchError(f"baseline: 별칭 {dst}가 실제 오브젝트와 겹침")
+
+
+def apply_patches(project: dict, mods: list, legacy_scenes: frozenset[str] = frozenset(),
+                  aliases: dict[str, str] | None = None) -> list[dict]:
     log: list[dict] = []
+    allowed = duplicate_block_ids(project)
     for mod in mods:
-        ctx = Context(project, mod.ID)
+        # NATIVE_NAMES = True: 이 버전의 실제 오브젝트 이름으로 쓴 패치라 별칭을 쓰지 않음
+        ctx = Context(project, mod.ID, legacy_scenes, None if getattr(mod, "NATIVE_NAMES", False) else aliases)
         mod.apply(ctx)
         ctx.flush()
         log.extend(ctx.log)
-    check_integrity(project)
+    check_integrity(project, allowed)
     return log
 
 
-def check_integrity(project: dict) -> None:
-    """패치 뒤 기본 무결성: 블록 ID 중복 없음, 함수·변수·장면 참조가 존재."""
+def check_integrity(project: dict, allowed_dups: set[str] | frozenset = frozenset()) -> None:
+    """패치 뒤 기본 무결성: 블록 ID 중복 없음(입력에 이미 있던 중복 `allowed_dups`만 허용),
+    함수·변수·장면 참조가 존재."""
     funcs = {f["id"] for f in project.get("functions", [])}
     var_ids = {v["id"] for v in project["variables"]}
     scenes = {s["id"] for s in project["scenes"]}
@@ -382,7 +446,7 @@ def check_integrity(project: dict) -> None:
     for src in sources:
         for th in json.loads(src):
             for b, _, _ in iter_blocks(th):
-                if b["id"] in seen:
+                if b["id"] in seen and b["id"] not in allowed_dups:
                     raise PatchError(f"블록 ID 중복: {b['id']}")
                 seen.add(b["id"])
                 t = b["type"]
@@ -430,11 +494,13 @@ def stage_mods(mods: list, ids: list[str]) -> tuple[list, list[str]]:
     return [by_id[i] for i in ids if i in by_id], [i for i in ids if i not in by_id]
 
 
-def _apply_bytes(raw: bytes, mods: list) -> tuple[bytes, list[dict]]:
+def _apply_bytes(raw: bytes, mods: list, cfg: dict | None = None) -> tuple[bytes, list[dict]]:
     project = P.loads_preserving(raw)
     if P.dumps_preserving(project) != raw:
         raise PatchError("project.json 왕복 직렬화가 바이트 단위로 같지 않음")
-    log = apply_patches(project, mods)
+    cfg = cfg or {"legacy_scenes": [], "aliases": {}}
+    check_baseline(project, cfg)
+    log = apply_patches(project, mods, frozenset(cfg["legacy_scenes"]), cfg["aliases"])
     return P.dumps_preserving(project), log
 
 
@@ -489,15 +555,23 @@ def cmd_pipeline(args) -> int:
     """baseline → 단계별 누적 파일과, 단계 하나만 적용한 단독 파일을 만든다."""
     patch_dir = Path(args.patch_dir)
     pipe = load_pipeline(patch_dir)
+    # "base": 이 폴더의 패치에 더해 쓸 기준 버전 패치 폴더(상대 경로). 그림 manifest도 그 기준으로 찾는다.
+    base_dir = (patch_dir / pipe["base"]).resolve() if pipe.get("base") else patch_dir
+    cfg = load_baseline(patch_dir / pipe["baseline_config"]) if pipe.get("baseline_config") else None
     src, out = Path(args.src), Path(args.outdir)
     digest = P.sha256_file(src)
     if digest != pipe["baseline"]["sha256"]:
         raise PatchError("입력이 pipeline.json 의 기준 SHA-256과 다름")
-    mods = load_patches(patch_dir)
+    mods = load_patches(patch_dir) + (load_patches(base_dir) if base_dir != patch_dir else [])
+    if len({m.ID for m in mods}) != len(mods):
+        raise PatchError("패치 ID 중복")
     listed = {i for st in pipe["stages"] for i in st["patches"]}
     present = {m.ID for m in mods}
-    if listed != present:
-        raise PatchError(f"필수/미등록 패치 불일치: missing={sorted(listed - present)}, extra={sorted(present - listed)}")
+    # "skipped": {패치 ID: 이유} — 이 버전에서 빼는 기준 버전 패치. 이유를 꼭 적는다.
+    skipped = set(pipe.get("skipped", {}))
+    if listed & skipped or listed | skipped != present:
+        raise PatchError(f"필수/미등록 패치 불일치: missing={sorted((listed | skipped) - present)}, "
+                         f"extra={sorted(present - listed - skipped)}")
     if out.exists() or out.is_symlink():
         raise PatchError("출력 디렉터리가 이미 있음")
     assets = {}
@@ -520,16 +594,16 @@ def cmd_pipeline(args) -> int:
         for number, st in enumerate(pipe["stages"], 1):
             sm, _ = stage_mods(mods, st["patches"])
             cum = output / f"{number:02d}-{st['name']}.ent"
-            new_raw, log = _apply_bytes(cur_raw, sm)
-            stage_assets = merge_assets(assets if st["name"] == "phone" else {}, picture_assets(patch_dir, st))
+            new_raw, log = _apply_bytes(cur_raw, sm, cfg)
+            stage_assets = merge_assets(assets if st["name"] == "phone" else {}, picture_assets(base_dir, st))
             P.write_archive(cur_src, cum, new_raw, assets=stage_assets or None)
             alone = output / f"only-{st['name']}.ent"
             prerequisite_ids = [patch for name in st.get("requires", []) for patch in names[name]["patches"]]
             independent, _ = stage_mods(mods, prerequisite_ids + st["patches"])
-            alone_raw, _ = _apply_bytes(base_raw, independent)
+            alone_raw, _ = _apply_bytes(base_raw, independent, cfg)
             alone_assets = merge_assets(assets if "phone" in [st["name"], *st.get("requires", [])] else {},
-                                        *[picture_assets(patch_dir, names[name]) for name in st.get("requires", [])],
-                                        picture_assets(patch_dir, st))
+                                        *[picture_assets(base_dir, names[name]) for name in st.get("requires", [])],
+                                        picture_assets(base_dir, st))
             P.write_archive(src, alone, alone_raw, assets=alone_assets or None)
             manifest["stages"].append({
                 "stage": st["name"], "patches": st["patches"], "requires": st.get("requires", []),
@@ -567,7 +641,12 @@ def cmd_apply(args) -> int:
     if P.dumps_preserving(project) != raw:
         raise PatchError("project.json 왕복 직렬화가 바이트 단위로 같지 않음")
     mods = select(load_patches(Path(args.patch_dir)), args.patch)
-    log = apply_patches(project, mods)
+    cfg = load_baseline(args.baseline)
+    if cfg.get("input_sha256") and cfg["input_sha256"] != P.sha256_file(src):
+        raise PatchError("baseline 설정의 input_sha256과 입력 파일이 다름")
+    check_baseline(project, cfg)
+    log = apply_patches(project, mods, frozenset(cfg["legacy_scenes"]) | frozenset(args.legacy_scene or ()),
+                        cfg["aliases"])
     out = P.dumps_preserving(project)
     if is_json:
         dest.write_bytes(out)
@@ -598,6 +677,9 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("dest")
     a.add_argument("--patch", action="append", help="적용할 패치 ID (여러 번). 없으면 전부")
     a.add_argument("--report")
+    a.add_argument("--baseline", help="다른 기준 버전 설정 JSON (예: patches/v0.4.7e/baseline.json)")
+    a.add_argument("--legacy-scene", action="append",
+                   help="도달하지 않는 예전 장면 이름 (여러 번). 블록 ID가 겹칠 때 이 장면 밖을 먼저 고름")
     pp = sub.add_parser("pipeline", help="patches/pipeline.json 순서로 단계별 후보 생성")
     pp.add_argument("src")
     pp.add_argument("outdir")

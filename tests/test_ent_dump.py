@@ -37,6 +37,15 @@ class EntDumpTest(unittest.TestCase):
         self.assertIn('"speak"', masked)
         self.assertIn("비밀 닉네임", ent_dump.dump(project, reveal_text=True))
 
+    def test_comment_shown_as_memo(self):
+        project = make_project()
+        project["objects"][0]["script"] = json.dumps([[
+            {"id": "c1", "type": "comment", "value": "임시로 제거함 -개발자", "x": 0, "y": 0},
+        ]])
+        masked = ent_dump.dump(project)
+        self.assertIn("# 메모: ‹문자 12자›", masked)
+        self.assertIn('# 메모: "임시로 제거함 -개발자"', ent_dump.dump(project, reveal_text=True))
+
     def test_structure(self):
         self.assertIn("=== [Boot] BootLoader", self.text)
         self.assertIn("call log()", self.text)
