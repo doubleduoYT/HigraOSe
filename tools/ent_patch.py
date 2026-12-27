@@ -411,7 +411,8 @@ class Context:
             return matches[0]
         return positions[-1] + 1 if positions else len(objects)
 
-    def move_object(self, scene: str, name: str, dest_scene: str, *, before: str | None = None,
+    def move_object(self, scene: str, name: str, dest_scene: str, *, new_name: str | None = None,
+                    before: str | None = None,
                     scene_refs: dict[str, str] | None = None,
                     object_refs: dict[str, str] | None = None,
                     transform: Callable[[dict], None] | None = None) -> Script:
@@ -420,8 +421,10 @@ class Context:
         owner = script.owner
         dest_id = self.scene_id(dest_scene)
         objects = self.project["objects"]
-        self.expect(not any(obj is not owner and obj["scene"] == dest_id and obj["name"] == owner["name"]
-                            for obj in objects), f"{dest_scene} › {owner['name']} 이미 있음")
+        target_name = owner["name"] if new_name is None else new_name
+        self.expect(bool(target_name) and not any(
+            obj is not owner and obj["scene"] == dest_id and obj["name"] == target_name for obj in objects
+        ), f"{dest_scene} › {target_name} 이미 있음 또는 이름 없음")
         position = self._object_position(dest_id, before)
         if transform is not None:
             entity = copy.deepcopy(owner["entity"])
@@ -430,7 +433,7 @@ class Context:
         old_position = next(i for i, obj in enumerate(objects) if obj is owner)
         objects.pop(old_position)
         objects.insert(position - (old_position < position), owner)
-        owner["scene"] = dest_id
+        owner.update(scene=dest_id, name=target_name)
         if transform is not None:
             owner["entity"] = entity
         script.label = f"{dest_scene} › {owner['name']}"

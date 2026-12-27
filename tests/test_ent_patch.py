@@ -116,7 +116,7 @@ class PatchToolTest(unittest.TestCase):
         self.assertEqual([s["name"] for s in self.p["scenes"]], ["main", "desktop", "lock"])
         self.assertEqual(self.p["scenes"][1]["metadata"], self.p["scenes"][0]["metadata"])
         self.assertIsNot(self.p["scenes"][1]["metadata"], self.p["scenes"][0]["metadata"])
-        moved = self.ctx.move_object("main", "bot", "desktop",
+        moved = self.ctx.move_object("main", "bot", "desktop", new_name="shell",
                                     scene_refs={"sc1": desktop}, object_refs={"o2": "o1"},
                                     transform=lambda entity: entity.update(x=10))
         self.ctx.delete_scene("main")
@@ -124,7 +124,7 @@ class PatchToolTest(unittest.TestCase):
         ent_patch.check_integrity(self.p)
         self.assertEqual(moved.owner["id"], self.p["variables"][0]["object"])
         self.assertEqual(moved.owner["entity"]["x"], 10)
-        self.assertIs(self.ctx.object("desktop", "bot"), moved)
+        self.assertIs(self.ctx.object("desktop", "shell"), moved)
         self.assertEqual(self.ctx.find("go")[0]["params"][0], desktop)
         self.assertEqual(target["params"][1], "o1")
         self.assertEqual(tagged["params"][0], "scene-" + desktop)
