@@ -20,6 +20,7 @@ Series ops (for animated buttons that slide in) take "shift": "bbox_left"
 with a "ref" value: every coordinate is moved by (bbox left - ref), where
 bbox left is the left edge of the frame's non-transparent area.
 """
+import hashlib
 import statistics
 
 from PIL import Image, ImageDraw
@@ -98,24 +99,29 @@ def apply(img, entry):
 class ImageText:
     def __init__(self, entries):
         self.by_file = {}
+        self.by_md5 = {}
         self.by_object = {}
         for e in entries or []:
             for f in e.get('files', []):
                 self.by_file[f] = e
+            for h in e.get('md5', []):
+                self.by_md5[h] = e
             if 'object' in e:
                 self.by_object[e['object']] = e
         self.used = set()
 
-    def lookup(self, fileurl, object_name):
+    def lookup(self, fileurl, object_name, data=None):
         stem = (fileurl or '').rsplit('/', 1)[-1].rsplit('.', 1)[0]
         e = self.by_file.get(stem) or self.by_object.get(object_name)
+        if e is None and data is not None and self.by_md5:
+            e = self.by_md5.get(hashlib.md5(data).hexdigest())
         if e is not None:
             self.used.add(id(e))
         return e
 
     def unused(self):
         out = []
-        for e in list(self.by_file.values()) + list(self.by_object.values()):
+        for e in list(self.by_file.values()) + list(self.by_md5.values()) + list(self.by_object.values()):
             if id(e) not in self.used:
                 out.append(e.get('object') or ','.join(e.get('files', [])))
         return sorted(set(out))

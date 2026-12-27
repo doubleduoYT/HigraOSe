@@ -378,7 +378,7 @@ class Converter:
             except Exception:
                 img = None
         if img is not None:
-            spec = self.imgtext.lookup(pic.get('fileurl'), self._cur_obj)
+            spec = self.imgtext.lookup(pic.get('fileurl'), self._cur_obj, self.files[path])
             if spec is not None:
                 img = imgtext.apply(img, spec)
         if img is None:
@@ -525,6 +525,9 @@ class Converter:
         T.add_var('_vis', 1 if T.entry_visible else 0)
         T.add_var('_isclone', 0)
         T.add_var('_cd', T.cdl[T.current_costume] if T.cdl else 1)
+        # exact size %: Scratch's size reporter rounds to a whole percent,
+        # which stalls Entry's "change size by (target - size) / n" easing
+        T.add_var('_szp', T.size)
         T.add_var('_dir', float(e.get('direction') if e.get('direction') is not None else 90))
         T.add_var('_r', '')
         T.add_var('_ret', '')
@@ -1008,6 +1011,22 @@ class SpriteCompiler:
         m = self.C.P.broadcast(name)
         return self.T.new('event_whenbroadcastreceived', {'BROADCAST_OPTION': [m[0], m[1]]})
 
+    def exact_size(self):
+        """The sprite's size % without the reporter's rounding: the value
+        last set by the port while the rounded reporter still agrees."""
+        def same():
+            r = self.T.new('operator_round')
+            self.T.inp(r, 'NUM', self.var('_szp'), 'num')
+            return self.eq(('blk', r), ('blk', self.T.new('looks_size')))
+        return self.add(self.mul(same(), self.var('_szp')),
+                        self.mul(self.sub(lit(1), same()), ('blk', self.T.new('looks_size'))))
+
+    def round1(self, x):
+        """Entry reports sizes as Number(size.toFixed(1))."""
+        r = self.T.new('operator_round')
+        self.T.inp(r, 'NUM', self.mul(x, lit(10)), 'num')
+        return self.div(('blk', r), lit(10))
+
     def hidden_ghost(self, ghost):
         """Ghost of a sprite that only the pen layer shows: clickable while
         its Entry transparency is below 100, like Entry."""
@@ -1393,6 +1412,12 @@ class SpriteCompiler:
             T.inp(bid, 'X', E(0), 'num')
             T.inp(bid, 'Y', E(1), 'num')
             return self.touched(bid)
+        if t == 'locate_xy_time':
+            bid = T.new('motion_glidesecstoxy')
+            T.inp(bid, 'SECS', E(0), 'num')
+            T.inp(bid, 'X', E(1), 'num')
+            T.inp(bid, 'Y', E(2), 'num')
+            return self.touched(bid)
         if t in ('locate_x', 'locate_y'):
             bid = T.new('motion_setx' if t == 'locate_x' else 'motion_sety')
             T.inp(bid, 'X' if t == 'locate_x' else 'Y', E(0), 'num')
@@ -1462,13 +1487,20 @@ class SpriteCompiler:
         if t in ('set_scale_size', 'change_scale_size'):
             cdv = self.var('_cd')
             if t == 'set_scale_size':
-                v = self.div(self.mul(E(0), lit(100)), cdv)
+                es = E(0)
             else:
-                cur = self.div(self.mul(('blk', T.new('looks_size')), cdv), lit(100))
-                v = self.div(self.mul(self.add(cur, E(0)), lit(100)), cdv)
+                cur = self.div(self.mul(self.exact_size(), cdv), lit(100))
+                es = self.add(cur, E(0))
+            # Entry never goes below size 1: max(1, es) = (es + 1 + |es - 1|) / 2
+            a = self.temp()
+            pre.append(self.setv(a, es))
+            es = self.div(self.add(self.add(a, lit(1)), self.mathop('abs', self.sub(a, lit(1)))), lit(2))
+            v = self.div(self.mul(es, lit(100)), cdv)
+            b2 = self.temp()
+            pre.append(self.setv(b2, v))
             bid = T.new('looks_setsizeto')
-            T.inp(bid, 'SIZE', v, 'num')
-            return bid
+            T.inp(bid, 'SIZE', b2, 'num')
+            return [bid, self.setv(self.var('_szp'), b2)]
         if t in ('add_effect_amount', 'change_effect_amount'):
             eff = {'transparency': 'GHOST', 'brightness': 'BRIGHTNESS', 'color': 'COLOR'}.get(p(0))
             if not eff:
@@ -2047,7 +2079,7 @@ class SpriteCompiler:
             if prop == 'direction':
                 return self.var('_dir')
             if prop == 'size':
-                return self.div(self.mul(('blk', T.new('looks_size')), self.var('_cd')), lit(100))
+                return self.round1(self.div(self.mul(self.exact_size(), self.var('_cd')), lit(100)))
             if prop == 'picture_index':
                 return ('blk', T.new('looks_costumenumbername', {'NUMBER_NAME': ['number', None]}))
             if prop == 'picture_name':
@@ -2071,7 +2103,7 @@ class SpriteCompiler:
         if prop == 'direction':
             return of('_dir')
         if prop == 'size':
-            return self.div(self.mul(of('size'), of('_cd')), lit(100))
+            return self.round1(self.div(self.mul(of('size'), of('_cd')), lit(100)))
         if prop == 'picture_index':
             return of('costume #')
         if prop == 'picture_name':

@@ -1,0 +1,618 @@
+{
+ "_comment": "Korean to English for HigraOS Beta v0.4.3e. 'exact' matches whole strings anywhere; 'substr' rules apply to names only. HGAI matching words, typo keys and the knowledge base stay Korean on purpose: HGAI is a Korean-language chatbot and translating them would break its matching.",
+ "exact": {
+  "(1)엔트리봇": "(1)Entrybot",
+  "걷는 엔트리봇 1": "Walking Entrybot 1",
+  "(1)엔트리봇_걷기2": "(1)Entrybot_walk2",
+  "새 그림": "New picture",
+  "새그림": "New picture",
+  "제목을 입력해주세요. (8).png": "Untitled (8).png",
+  "{사용자}님, 반가워요!": "Nice to meet you, {user}!",
+  "Guest님, 반가워요!": "Nice to meet you, Guest!",
+  "님, 반가워요!": ", nice to meet you!",
+  "버퍼 길이: 67": "Buffer length: 67",
+  "초기화 중...": "Initializing...",
+  " | 버퍼 길이: ": " | Buffer length: ",
+  " (하읏...♡ 그만...♡♡ (*꒦ິ꒳꒦ີ) )": " (ahh...♡ stop...♡♡ (*;_;*) )",
+  " (하읏...♡(,,>﹏<,,) )": " (ahh...♡(,,>_<,,) )",
+  " | 평균: ": " | Avg: ",
+  " | 초시계: ": " | Timer: ",
+  " | 클릭하여 종료": " | Click to exit",
+  "입력": "Input",
+  "⏻\nHigraOS의 전원이 꺼졌습니다.": "⏻\nHigraOS has been powered off.",
+  "날짜": "Date",
+  "년 ": "/",
+  "월 ": "/",
+  "일": "",
+  "오전 12": "AM 12",
+  "오전 ": "AM ",
+  "오후 12": "PM 12",
+  "오후 ": "PM ",
+  "스와이프해 잠금 해제": "Swipe to unlock",
+  "시간": "Time",
+  "엔트리봇_걷기1": "Entrybot_walk1",
+  "엔트리봇_걷기2": "Entrybot_walk2",
+  "강아지 짖는 소리": "Dog barking",
+  "[HGAI] HGAI Meow를 시작한다냥!": "[HGAI] Starting HGAI Meow, nya!",
+  "[SYSTEM] 원본 지식 질문 10,696개 / 정규화 7,864개 / 의미키 6,592개": "[SYSTEM] 10,696 source questions / 7,864 normalized / 6,592 meaning keys",
+  "[SYSTEM] 한 글자 오타 유사검색 26,406개 + 고속 계층형 자기회귀 Transformer ON": "[SYSTEM] 26,406 one-letter typo lookups + fast hierarchical autoregressive Transformer ON",
+  "HGAI에게 무엇을 물어볼 거냥?": "What will you ask HGAI, nya? (HGAI answers in Korean)",
+  "[HGAI] 생각 중▌": "[HGAI] Thinking▌",
+  "0으로는 나눌 수 없다냥": "Can't divide by zero, nya",
+  "계산하면 ": "The answer is ",
+  "개발자 목록": "Developer list",
+  "개발자 목록\n\nDoubDu님": "Developer list\n\nDoubDu",
+  "재생시간/전체시간": "Elapsed/Total",
+  "셸 출력 ": "shell print ",
+  "셸 프롬프트": "shell prompt",
+  "셸 명령 실행": "shell run command",
+  "셸 경로 해석 ": "shell resolve path ",
+  "셸 부모 경로 ": "shell parent path ",
+  "셸 파일 찾기 ": "shell find file ",
+  "잠금 해제": "unlock",
+  "음악 재생": "music play",
+  "음악 일시정지": "music pause",
+  "음악 다음": "music next",
+  "음악 이전": "music previous",
+  "시프트 횟수": "shift count",
+  "시프트 횟수2": "shift count2",
+  "글씨 색상": "text color",
+  "평균 버퍼 길이": "average buffer length",
+  "디버그 모드": "debug mode",
+  "셸 오버레이 FPS 시작": "shell overlay FPS start",
+  "셸 오버레이 FPS 프레임": "shell overlay FPS frames",
+  "셸 활성화": "shell active",
+  "셸 화면 문자열": "shell screen text",
+  "셸 화면 줄 수": "shell screen lines",
+  "셸 커서 표시": "shell cursor shown",
+  "타자기 모드": "typewriter mode",
+  "셸 입력줄": "shell input line",
+  "셸 현재 경로": "shell current path",
+  "셸 홈": "shell home",
+  "셸 CR 무시": "shell ignore CR",
+  "키보드 입력": "keyboard input",
+  "셸 문자": "shell char",
+  "셸 출력 i": "shell print i",
+  "셸 첫 줄바꿈 위치": "shell first newline pos",
+  "셸 임시": "shell temp",
+  "셸 사용자": "shell user",
+  "셸 호스트": "shell host",
+  "셸 공백 위치": "shell space pos",
+  "셸 명령": "shell command",
+  "셸 인수": "shell args",
+  "셸 대상 경로": "shell target path",
+  "셸 찾은 번호": "shell found index",
+  "셸 접두 경로": "shell prefix path",
+  "셸 결과": "shell result",
+  "셸 i": "shell i",
+  "셸 나머지 경로": "shell rest path",
+  "셸 부모 경로": "shell parent path",
+  "셸 부모 번호": "shell parent index",
+  "셸 두번째 공백 위치": "shell second space pos",
+  "셸 첫 인수": "shell first arg",
+  "셸 나머지 인수": "shell rest args",
+  "셸 임시2": "shell temp2",
+  "셸 찾음": "shell found",
+  "셸 j": "shell j",
+  "OS 전원 상태": "OS power state",
+  "OS 부팅 횟수": "OS boot count",
+  "OS 마지막 전원 명령": "OS last power command",
+  "셸 장면 전환": "shell scene change",
+  "사용자 입력": "user input",
+  "HGAI 답변": "HGAI answer",
+  "검색 번호": "search index",
+  "찾음": "found",
+  "음악 시작됨": "music started",
+  "음악 상태": "music state",
+  "음악 곡 번호": "music track number",
+  "음악 재생 위치": "music position",
+  "음악 전체 길이": "music length",
+  "음악 마지막 시각": "music last time",
+  "음악 스펙트럼 프레임": "music spectrum frame",
+  "음악 현재 분": "music current min",
+  "음악 현재 초": "music current sec",
+  "음악 전체 분": "music total min",
+  "음악 전체 초": "music total sec",
+  "음악 현재 시간 표시": "music current time text",
+  "음악 전체 시간 표시": "music total time text",
+  "잠금화면 시 표시": "lock screen hour text",
+  "잠금화면 분 표시": "lock screen minute text",
+  "잠금화면 초 표시": "lock screen second text",
+  "음악 박자 세기": "music beat strength",
+  "음악 스펙트럼 현재 행": "music spectrum current row",
+  "음악 현재 저음": "music current bass",
+  "음악 이전 저음": "music previous bass",
+  "입력 버퍼": "input buffer",
+  "출력 버퍼": "output buffer",
+  "셸 명령 기록": "shell history",
+  "셸 FS 종류": "shell FS types",
+  "셸 FS 경로": "shell FS paths",
+  "셸 FS 내용": "shell FS contents",
+  "HGAI 대화": "HGAI chat",
+  "원본 질문 1": "source questions 1",
+  "원본 질문 2": "source questions 2",
+  "원본 질문 3": "source questions 3",
+  "원본 답변 1": "source answers 1",
+  "원본 답변 2": "source answers 2",
+  "원본 답변 3": "source answers 3",
+  "정규화 키 1": "normalized keys 1",
+  "정규화 인덱스 1": "normalized index 1",
+  "정규화 키 2": "normalized keys 2",
+  "정규화 인덱스 2": "normalized index 2",
+  "의미 키 1": "meaning keys 1",
+  "의미 인덱스 1": "meaning index 1",
+  "의미 키 2": "meaning keys 2",
+  "의미 인덱스 2": "meaning index 2",
+  "오타 키 1": "typo keys 1",
+  "오타 인덱스 1": "typo index 1",
+  "오타 키 2": "typo keys 2",
+  "오타 인덱스 2": "typo index 2",
+  "오타 키 3": "typo keys 3",
+  "오타 인덱스 3": "typo index 3",
+  "오타 키 4": "typo keys 4",
+  "오타 인덱스 4": "typo index 4",
+  "오타 키 5": "typo keys 5",
+  "오타 인덱스 5": "typo index 5",
+  "오타 키 6": "typo keys 6",
+  "오타 인덱스 6": "typo index 6",
+  "RAG 핵심 용어": "RAG key terms",
+  "RAG 답변 인덱스": "RAG answer index",
+  "음악 직접 스펙트럼 1": "music spectrum data 1",
+  "음악 직접 스펙트럼 2": "music spectrum data 2",
+  "음악 직접 스펙트럼 3": "music spectrum data 3",
+  "음악 직접 스펙트럼 4": "music spectrum data 4",
+  "초시계": "timer",
+  "대답": "answer",
+  "> 밀어서 시작하기": "> Swipe to start",
+  "{사용자}님, 반가워요!1": "Nice to meet you, {user}!1"
+ },
+ "substr": [
+  [
+   "제목을 입력해주세요",
+   "Untitled"
+  ],
+  [
+   "엔트리봇",
+   "Entrybot"
+  ],
+  [
+   "새 그림",
+   "New picture"
+  ],
+  [
+   "새그림",
+   "New picture"
+  ]
+ ],
+ "images": [
+  {
+   "files": [
+    "35478738muw8n6zd00061dbecdfkir24"
+   ],
+   "ops": [
+    {
+     "erase": [
+      236,
+      404,
+      724,
+      482
+     ],
+     "fill": "above"
+    },
+    {
+     "text": "Loading objects..",
+     "center": [
+      480,
+      442
+     ],
+     "px": 50,
+     "bold": true,
+     "color": "#000000",
+     "shadow": [
+      3,
+      4,
+      "#9aa4ab"
+     ]
+    }
+   ],
+   "md5": [
+    "fe532cc127795d8cd66e80f19b6efcbb"
+   ]
+  },
+  {
+   "files": [
+    "3822890fmuw8n6zd00061dbecdfknb9x"
+   ],
+   "ops": [
+    {
+     "erase": [
+      160,
+      206,
+      790,
+      334
+     ],
+     "fill": "auto"
+    },
+    {
+     "text": "→ Get started",
+     "center": [
+      478,
+      266
+     ],
+     "px": 70,
+     "color": "#ffffff",
+     "maxw": 620
+    }
+   ],
+   "md5": [
+    "e73e31b1751f668d2a02cffc85fbcc13"
+   ]
+  },
+  {
+   "files": [
+    "a0d7ae29muw8n71400061dbecd02kspn"
+   ],
+   "ops": [
+    {
+     "erase": [
+      236,
+      210,
+      730,
+      332
+     ],
+     "fill": [
+      0,
+      0,
+      0,
+      128
+     ]
+    },
+    {
+     "text": "Lock",
+     "center": [
+      480,
+      268
+     ],
+     "px": 58,
+     "color": "#ffffff",
+     "maxw": 560
+    }
+   ],
+   "md5": [
+    "a14aae308d1b98cd85b787b6a9002025"
+   ]
+  },
+  {
+   "files": [
+    "0d7ae299muw8n71400061dbecd02rdef"
+   ],
+   "ops": [
+    {
+     "erase": [
+      236,
+      210,
+      730,
+      332
+     ],
+     "fill": [
+      0,
+      0,
+      0,
+      128
+     ]
+    },
+    {
+     "text": "Restart",
+     "center": [
+      480,
+      268
+     ],
+     "px": 58,
+     "color": "#ffffff",
+     "maxw": 560
+    }
+   ],
+   "md5": [
+    "66bf32702b01086be69df1270b3c2522"
+   ]
+  },
+  {
+   "files": [
+    "d7ae299fmuw8n71400061dbecd02s9xb"
+   ],
+   "ops": [
+    {
+     "erase": [
+      236,
+      210,
+      730,
+      332
+     ],
+     "fill": [
+      0,
+      0,
+      0,
+      128
+     ]
+    },
+    {
+     "text": "Power off",
+     "center": [
+      480,
+      268
+     ],
+     "px": 58,
+     "color": "#ffffff",
+     "maxw": 560
+    }
+   ],
+   "md5": [
+    "45cc86c833a1ed8d8db88b272f62a25d"
+   ]
+  },
+  {
+   "files": [
+    "4791ef4cmuw8n71600061dbecd03knet"
+   ],
+   "ops": [
+    {
+     "erase": [
+      0,
+      0,
+      960,
+      540
+     ],
+     "fill": [
+      0,
+      0,
+      0,
+      255
+     ]
+    },
+    {
+     "text": "Before you start",
+     "center": [
+      72,
+      118
+     ],
+     "align": "left",
+     "px": 46,
+     "color": "#f6ae45"
+    },
+    {
+     "text": "This software contains some screen flickering.\nPeople with photosensitivity, epilepsy, or\nsensitivity to light, and elderly or frail people,\nmay get side effects such as seizures,\nso please take care when using it.",
+     "center": [
+      72,
+      272
+     ],
+     "align": "left",
+     "px": 34,
+     "lines": 1.5,
+     "color": "#f0f0f0",
+     "maxw": 820
+    },
+    {
+     "text": "Click anywhere to continue",
+     "center": [
+      480,
+      438
+     ],
+     "px": 26,
+     "color": "#ffffff"
+    }
+   ],
+   "md5": [
+    "10a77ccd8aef6bcc261a41777d40afe9"
+   ]
+  },
+  {
+   "object": "ButtonSetChar",
+   "shift": "bbox_left",
+   "ref": 418,
+   "ops": [
+    {
+     "erase": [
+      548,
+      219,
+      948,
+      321
+     ],
+     "fill": [
+      255,
+      255,
+      255,
+      255
+     ]
+    },
+    {
+     "text": "Characters",
+     "center": [
+      738,
+      270
+     ],
+     "px": 60,
+     "bold": true,
+     "color": "#000000",
+     "maxw": 380
+    }
+   ]
+  },
+  {
+   "object": "ButtonDevList",
+   "shift": "bbox_left",
+   "ref": 418,
+   "ops": [
+    {
+     "erase": [
+      548,
+      219,
+      948,
+      321
+     ],
+     "fill": [
+      255,
+      255,
+      255,
+      255
+     ]
+    },
+    {
+     "text": "Developers",
+     "center": [
+      738,
+      270
+     ],
+     "px": 60,
+     "bold": true,
+     "color": "#000000",
+     "maxw": 380
+    }
+   ]
+  },
+  {
+   "object": "ButtonStart",
+   "shift": "bbox_left",
+   "ref": 418,
+   "ops": [
+    {
+     "erase": [
+      548,
+      219,
+      948,
+      321
+     ],
+     "fill": [
+      255,
+      255,
+      255,
+      255
+     ]
+    },
+    {
+     "text": "Start",
+     "center": [
+      738,
+      270
+     ],
+     "px": 60,
+     "bold": true,
+     "color": "#000000",
+     "maxw": 380
+    }
+   ]
+  }
+ ],
+ "_keep_comment": "HGAI matches what the user types against these Korean words and jamo; they are never shown, so they stay Korean (the chatbot still expects Korean input).",
+ "keep": [
+  "ai가",
+  "ai는",
+  "hgai가",
+  "hgai는",
+  "trmux에서공부귀찮아",
+  "ㄱ",
+  "ㄴ",
+  "ㄷ",
+  "ㄹ",
+  "ㅁ",
+  "ㅂ",
+  "ㅅ",
+  "ㅇ",
+  "ㅈ",
+  "ㅊ",
+  "ㅋ",
+  "ㅌ",
+  "ㅍ",
+  "ㅎ",
+  "ㅏ",
+  "ㅑ",
+  "ㅓ",
+  "ㅕ",
+  "ㅗ",
+  "ㅛ",
+  "ㅜ",
+  "ㅠ",
+  "ㅡ",
+  "ㅣ",
+  "ㆍ",
+  "가르쳐줘",
+  "가뭐야",
+  "간단히",
+  "곱하기",
+  "나",
+  "나누기",
+  "나는",
+  "내가",
+  "내일그림그리기어려워",
+  "너",
+  "너가",
+  "너는",
+  "너어디에서태어났",
+  "넌",
+  "네가",
+  "누고",
+  "누구",
+  "누구가",
+  "누구냐",
+  "누구니",
+  "누구야",
+  "누구임",
+  "누굼",
+  "누궁",
+  "누규",
+  "는뭐야",
+  "다냥",
+  "대해서",
+  "더하기",
+  "말해줘",
+  "머야",
+  "모야",
+  "몬데",
+  "무엇",
+  "무엇이야",
+  "무엇인가",
+  "무엇인가요",
+  "무엇인지",
+  "뭐",
+  "뭐나요",
+  "뭐냐",
+  "뭐야",
+  "뭐에요",
+  "뭐예요",
+  "뭐임",
+  "뭐죠",
+  "뭐지",
+  "뭔데",
+  "뭔지",
+  "뭘까",
+  "빼기",
+  "서비스뜻",
+  "설명좀",
+  "설명좀해줘",
+  "설명해주세요",
+  "설명해줄래",
+  "설명해줘",
+  "쉽게",
+  "시험기간에서버관리어려",
+  "알려주세요",
+  "알려줄래",
+  "알려줘",
+  "알려줘요",
+  "에대해",
+  "에이아이",
+  "에이치지에이아이",
+  "은뭐야",
+  "음식이름하나해봐",
+  "이뭐야",
+  "잠 온다",
+  "정의해줘",
+  "정확히",
+  "조금",
+  "좀",
+  "차이",
+  "차이점",
+  "토크이저",
+  "파이선",
+  "파이썬",
+  "파이쏜"
+ ]
+}
