@@ -184,9 +184,16 @@ class Window:
     def placement(self, app: int, entity: dict, size_now: float) -> list[dict]:
         """앱 열기 때 원래 장면의 위치·크기·보이기를 창 좌표로 다시 놓는 스레드."""
         b = self.b
+        # 크기는 "지금 크기 × (새 배율 / 지난번 배율)"로 바꾼다. 파일의 너비·높이로 크기를 정하면 글을 바꾼 글상자
+        # (줄바꿈 없는 글상자는 글에 맞춰 너비가 바뀜)나 모양을 바꾼 스프라이트가 엉뚱한 크기가 된다(런타임 확인).
+        # size_now는 쓰지 않는다(호출 모양 유지). 지난번 배율의 처음 값은 옮길 때 곱한 떠 있는 창 배율.
+        last = self.ctx.add_variable(VAR_TEMPLATE, f"_창크기 {app}-{self.ctx.new_id()}", FLOAT[app][2])["name"]
+        size_self = b.block("coordinate_object", None, "self", None, "size")
+        ratio = b.calc(self.item("창 배율", app), "DIVIDE", b.get(last))
         body = [b.block("locate_xy", self.to_stage("x", app, b.number(_num(entity["x"]))),
                         self.to_stage("y", app, b.number(_num(entity["y"]))), None),
-                b.block("set_scale_size", self.scaled(app, b.number(_num(size_now))), None),
+                b.block("set_scale_size", b.calc(size_self, "MULTI", ratio), None),
+                b.set(last, self.item("창 배율", app)),
                 b.block("show" if entity.get("visible", True) else "hide", None)]
         return [self.on("앱 열기", app)] + body
 
