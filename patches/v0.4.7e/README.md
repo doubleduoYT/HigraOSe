@@ -35,5 +35,5 @@ v0.4.7e는 boot/bootL, welcome/welcomeL 오브젝트를 장면 복사로 만들�
 - `powerOn2` 신호를 보내는 블록이 없어 logo1의 `powerOn2` 스크립트가 실행되지 않음. 장면 전환은 ldBar1이 하므로 지금 부팅은 동작한다. **2026-12-27 결정: 그대로 둠(나중에 쓸 수 있음).**
 - 새 welcome의 fade2가 기다리는 `start` 신호는 welcomeL에서만 보냄 → 실행되지 않음. **2026-12-27 결정: 그대로 둠.**
 - `welcomeunl` 변수를 바꾸는 블록 없음.
-- `MusicService`가 music·bootL 외 장면에서 빠짐 → 음악 앱 밖에서 재생 위치·자동 다음 곡이 갱신되지 않음. 의도인지 확인 필요.
+- `MusicService`가 music·bootL 외 장면에서 빠짐 → 음악 앱 밖에서 재생 위치·자동 다음 곡이 갱신되지 않음. **DoubDu 메모(boot › HGLogo): 내보내기 용량을 줄이려고 임시로 제거.** 다시 넣는 방법은 결정 대기.
 - 엔트리봇이 부팅마다 리스트 `1`에 300개를 추가함 → 파이프라인의 기존 `boot-scratch` 패치가 이 추가 블록을 지운다.

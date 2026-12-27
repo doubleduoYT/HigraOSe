@@ -50,11 +50,16 @@ python3 tools/ent_patch.py --patch-dir patches/v0.4.7e pipeline /private/v047-pu
 3. **런타임에서 꼭 볼 것**
    - boot: 로고 회전이 멈추고(501) 부팅이 welcome까지 감. 엔트리봇 스크립트가 끝남(502).
    - 셸 `reboot`·`restart`·`shutdown -r` → 새 boot, `logout` → 새 welcome, `lock` → lock (504 + ki008).
-   - 전화·문자: v0.4.7e는 call·mesg 장면에서 `MusicService`를 뺐다. `phone-music-last-action`은 적용되지만, 음악 앱 밖에서 음악 상태가 갱신되지 않는 v0.4.7e 동작과 함께 맞는지 확인 필요.
+   - 전화·문자: v0.4.7e는 call·mesg 장면에서 `MusicService`가 빠져 있다. `phone-music-last-action`은 적용되지만, MusicService가 없는 상태와 다시 넣은 상태 둘 다에서 확인해야 한다.
+
+### MusicService (DoubDu 메모로 확인)
+
+v0.4.7e `boot › HGLogo`의 엔트리 메모(comment 블록 `segs`): "프로젝트 파일을 내보낼 때 파일 용량이 커지는 것을 방지하기 위해 music 장면을 제외한 나머지 장면들의 MusicService 오브젝트를 임시로 제거함. -덥듀, 2026-12.27".
+즉 제거는 **임시**이고 의도된 기능 변경이 아니다. v0.4.7e 기준 문서와 런타임 확인은 MusicService가 다시 들어간다는 전제로 한다. 다시 넣는 방법(DoubDu가 원본에 직접 넣을지, 파이프라인 패치로 music 장면의 MusicService를 복제할지)은 DoubDu가 정한다.
+참고: 이 메모는 `type: "comment"` 블록이라 Claude의 처음 정적 검토에서 빠졌다. 검토할 때는 comment 블록도 읽어야 한다.
    - 새 welcome 인사: 빈 닉네임이면 Guest (503).
 4. **결정 필요 (DoubDu)**
    - v0.4.7e를 기준 버전으로 공식 전환할지 (`STATUS.md` 첫 줄, `patches/pipeline.json` 기준 SHA). 지금은 v0.4.3e 파이프라인을 그대로 두고 v0.4.7e 파이프라인을 옆에 추가했다.
-   - `MusicService` 제거가 의도인지.
    - 사용되지 않는 `powerOn2`·`start` 스크립트: **그대로 둠** (2026-12-27 결정).
    - bootL·welcomeL 장면을 남길지 지울지 (지우면 `legacy_scenes`와 일부 별칭이 필요 없어짐. 원본 편집이라 DoubDu만).
 5. **그 다음** — 런타임 결과로 KNOWN_ISSUES·RUNTIME_MATRIX를 v0.4.7e 기준으로 갱신하고, 새 패치는 v0.4.7e 실제 이름(`NATIVE_NAMES = True`)으로 쓴다.

@@ -97,6 +97,10 @@ def render_expr(block: dict, names: Names) -> str:
         if btype != "text":
             return str(v)
         return names.literal(str(v)) if not names.reveal_text else json.dumps(v, ensure_ascii=False)
+    if btype == "comment":
+        # 엔트리 메모. 개발자 설명이 들어 있으니 눈에 띄게. 글은 다른 문자열처럼 --reveal-text일 때만 보인다.
+        v = str(block.get("value") or "")
+        return "# 메모: " + (json.dumps(v, ensure_ascii=False) if names.reveal_text else mask(v))
     if btype == "True":
         return "true"
     if btype == "False":
