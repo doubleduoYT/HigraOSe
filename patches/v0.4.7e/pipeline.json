@@ -167,7 +167,9 @@
       "patches": [
         "v047-window-core",
         "v047-window-shell",
-        "v047-window-music"
+        "v047-window-music",
+        "v047-window-phone",
+        "v047-window-messages"
       ],
       "requires": [
         "fixes",
