@@ -14,9 +14,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from _communications import Blocks  # noqa: E402
 
-APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원", 8: "계산기", 9: "시계", 10: "메모"}  # 8–10: 618
+APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원", 8: "계산기", 9: "시계", 10: "메모",
+        11: "파일"}  # 8–10: 618, 11: 623
 APP_SCENES = {"shell": 1, "music": 2, "call": 3, "mesg": 4, "hgai1": 5, "hgai2": 5, "hgai3": 5,
-              "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7, "calc": 8, "clock": 9, "notes": 10}
+              "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7, "calc": 8, "clock": 9, "notes": 10, "files": 11}
 # 디자인 값은 v0.4.7e/theme.json 한곳에 둔다 (docs/THEME.md). 창 자리: (원점 x, 원점 y, 배율), 무대 480×270.
 THEME_PATH = Path(__file__).parent / "v0.4.7e" / "theme.json"
 

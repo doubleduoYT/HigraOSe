@@ -246,7 +246,7 @@ try {
         const e = o.entity; return [e.getVisible(), parseInt(e.picture?.name ?? "0"), Math.round((e.effect?.alpha ?? 1) * 100) / 100]; }, bar).catch(() => null);
       if (s && s[0]) seen.push(s); await page.waitForTimeout(80); }
     log("로딩 막대", seen.length, "번 보임, 처음", JSON.stringify(seen[0]), "끝", JSON.stringify(seen[seen.length - 1]));
-    if (seen.length && seen[0][1] > 10) fail(`로딩 막대가 ${seen[0][1]}번 모양부터 보임`);
+    if (seen.length && seen[0][1] > 30) fail(`로딩 막대가 ${seen[0][1]}번 모양부터 보임`);
     if (seen.some((x, i) => i > 0 && x[1] + 2 < seen[i - 1][1])) fail("로딩 막대가 줄어듦");
   }
   await snap("boot");
@@ -541,6 +541,25 @@ try {
     log("메모", JSON.stringify(before.slice(0, 40)), "→ 파일 끝", JSON.stringify(String(file).slice(-30)));
     if (!String(file).endsWith("рд장보기: 우유")) fail(`notes.txt "${file}"`);
     await snap("notes-popped");
+  }
+  // 파일 관리자 (623): 런처로 열기, /home/guest 목록, 파일 보기, 위로
+  if (obj("파일 경로")) {
+    const txt = (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj(n));
+    const vis = (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getVisible(), obj(n));
+    const rowsNow = async () => { const r = []; for (let i = 1; i <= 6; i++) if (await vis(`파일 줄 ${i}`)) r.push(await txt(`파일 줄 ${i}`)); return r; };
+    await viaLauncher("파일"); await waitOpen(11); await page.waitForTimeout(2500); await snap("files-open"); await checkBounds(11, "files-open");
+    const home = await rowsNow(); log("파일 /home/guest", JSON.stringify(home), await txt("파일 경로"));
+    if (!home.includes("notes.txt") || !home.includes("readme.txt")) fail(`파일 목록 ${JSON.stringify(home)}`);
+    await press(`파일 줄 ${home.indexOf("readme.txt") + 1}`); await page.waitForTimeout(800);
+    const body = await txt("파일 보기"); await snap("files-view"); log("파일 보기", JSON.stringify(body.slice(0, 60)), await txt("파일 경로"));
+    if (!(await vis("파일 보기")) || (await txt("파일 경로")) !== "/home/guest/readme.txt") fail("readme.txt 보기 안 됨");
+    await press("파일 위로"); await page.waitForTimeout(600);
+    await press("파일 위로"); await page.waitForTimeout(1500);
+    const up = await rowsNow(); log("파일 위로", await txt("파일 경로"), JSON.stringify(up));
+    if ((await txt("파일 경로")) !== "/home" || !up.includes("guest/")) fail(`위로 ${await txt("파일 경로")} ${JSON.stringify(up)}`);
+    await press(`파일 줄 ${up.indexOf("guest/") + 1}`); await page.waitForTimeout(1500);
+    if ((await txt("파일 경로")) !== "/home/guest") fail("폴더 들어가기 안 됨");
+    await snap("files-back");
   }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {

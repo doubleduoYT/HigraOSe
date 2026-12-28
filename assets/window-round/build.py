@@ -114,6 +114,11 @@ def app_icons(theme: dict):
         d.line((11 * u, y, 21 * u if k < 3 else 17 * u, y), fill="#33496b", width=int(1.5 * u))
     d.polygon(((19 * u, 27 * u), (24 * u, 22 * u), (24 * u, 27 * u)), fill=c["icon_accent"])
     yield "icon_memo", im
+    im, d = base()  # 파일: 폴더 (탭 + 몸통)
+    d.rounded_rectangle((5 * u, 8 * u, 15 * u, 13 * u), 1.5 * u, fill=c["icon_accent"])
+    d.rounded_rectangle((5 * u, 11 * u, 27 * u, 25 * u), 2 * u, fill=c["icon_fg"])
+    d.line((8 * u, 15 * u, 24 * u, 15 * u), fill="#33496b", width=int(1.2 * u))
+    yield "icon_files", im
 
 
 def outputs(theme: dict):
