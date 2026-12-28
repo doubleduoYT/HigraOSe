@@ -175,7 +175,8 @@
         "v047-window-hgai",
         "v047-window-animation",
         "v047-window-dock-front",
-        "v047-window-shell-lines"
+        "v047-window-shell-lines",
+        "v047-window-dock-compact"
       ],
       "requires": [
         "fixes",
