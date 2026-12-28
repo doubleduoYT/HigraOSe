@@ -16,7 +16,7 @@
 | `window.rounded` | 둥근 창 앱 목록, 반지름, 테두리 색, 단추 안쪽 거리, 내용 안쪽 거리, 설정 판 그림. 바꾸면 `python3 assets/window-round/build.py` | 창 틀, 615 |
 | `animation` | 열기·닫기 단계 수, 감속(`ease`), 열 때 투명도 | 609 |
 | `dock` | 독·아이콘 배율(613 이전 크기 기준)과 y | 613 |
-| `launcher` | 버튼 자리·크기·글자, 사분원 모서리·반지름, 호(반지름, 앱 순서), 단추·아이콘 크기, 열고 닫는 단계, 색(8자리 = 알파). 바꾸면 `python3 assets/window-round/build.py` | 614 (WINDOW_SPEC §23) |
+| `launcher` | HG 로고 버튼 크기·누를 때 크기, 사분원 모서리·반지름, 호(반지름, 앱 순서), 단추·아이콘 크기, 열고 닫는 단계·감속, 색(8자리 = 알파). 바꾸면 `python3 assets/window-round/build.py` | 614 (WINDOW_SPEC §23) |
 | `shell.max_lines` | 셸 화면에 남기는 줄 수 | 612 |
 
 주의

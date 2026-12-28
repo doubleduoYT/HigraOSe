@@ -46,15 +46,13 @@ class ThemeTest(unittest.TestCase):
         dock_left = -DOCK_IMAGE_W * self.theme["dock"]["scale"] / 2
         self.assertLess(cx + R, dock_left - 5, "사분원이 독에 닿음")
         pos = mod.ring_positions()
-        bx, by, bs = L["button"]
         for app, (x, y) in pos.items():
             with self.subTest(app=W.APPS[app]):
                 self.assertLess(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 + c / 2, R, "단추가 판 밖")
                 self.assertGreaterEqual(y - c / 2, -STAGE_H - 0.5, "단추가 무대 아래로")
                 self.assertGreaterEqual(x - c / 2, -STAGE_W - 0.5, "단추가 무대 옆으로")
-                # 원(단추)과 정사각형(런처 버튼) 사이: 원 중심에서 정사각형의 가장 가까운 점까지 거리
-                nx, ny = min(max(x, bx - bs / 2), bx + bs / 2), min(max(y, by - bs / 2), by + bs / 2)
-                self.assertGreater(((x - nx) ** 2 + (y - ny) ** 2) ** 0.5, c / 2 + 2, "런처 버튼과 겹침")
+                # 런처 버튼(HG 로고 사분원, 누를 때 logo_pop까지 커짐)과 안 겹침
+                self.assertGreater(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 - c / 2, L["logo_pop"] + 2, "로고와 겹침")
         items = list(pos.values())
         for i, (x1, y1) in enumerate(items):
             for x2, y2 in items[i + 1:]:

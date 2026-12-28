@@ -5,7 +5,9 @@
 게임의 그림·코드는 쓰지 않고 배치·동작 방식만 참고했다. 판과 단추 바탕은 assets/window-round/build.py가 theme 값으로
 그리고, 아이콘은 이 프로젝트의 아이콘(독·설정 창)을 복제해 쓴다.
 
-- `런처 버튼`(글상자 "≡"): 독과 같은 층. 누르면(뗄 때) 메뉴 열기/닫기. 메뉴가 열려도 판 앞에 있다.
+- `런처 버튼`: 이 프로젝트의 HG 로고(boot › HGLogo, 그 자체가 사분원)를 모서리에 붙여 작게(`logo`). 누르면(뗄 때)
+  메뉴 열기/닫기. 열 때 로고가 잠깐 커졌다 돌아오고(`logo_pop`), 로고 복제(`런처 무지개`)가 로고 크기에서 메뉴 크기로
+  커져 나오며 점점 투명해지고(다 열리면 남색 판만), 닫을 때는 다시 보이며 로고로 줄어든다. 로고는 메뉴가 열려도 맨 앞에 있다.
 - 사분원 판(`런처 판`): 중심 = 무대 왼쪽 아래 모서리, 반지름 `radius`.
 - 단추: `rings`의 호마다 앱을 0°–90° 사이에 고르게(위에서부터) 놓는다. 단추 바탕(`런처 <앱> 바탕`) + 아이콘(`런처 <앱>`).
 - 열 때: 판 → 바탕 → 아이콘 → 버튼 순으로 맨 앞으로, 모든 부품이 모서리에서 감속하며 커지고 제자리로 퍼진다
@@ -22,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _window import FONT, ROUND_MANIFEST, THEME, VAR_TEMPLATE, Window  # noqa: E402
+from _window import ROUND_MANIFEST, THEME, VAR_TEMPLATE, Window  # noqa: E402
 
 ID = "v047-window-launcher"
 ISSUE = 0
@@ -30,14 +32,19 @@ NATIVE_NAMES = True
 TITLE = "창 UI: 왼쪽 아래 런처"
 
 L = THEME["launcher"]  # theme.json
-BUTTON = tuple(L["button"])            # x, y, 한 변
+LOGO = L["logo"]                       # 런처 버튼(HG 로고 사분원)의 반지름 = 그림 한 변
+LOGO_SRC = ("boot", "HGLogo")          # 이 프로젝트의 HG 로고 (사분원 모양, 중심 = 그림 왼쪽 아래)
+POP = L["logo_pop"]                    # 누를 때 로고가 잠깐 커지는 크기
 CX, CY = L["corner"]                   # 사분원 중심 (무대 왼쪽 아래)
 RADIUS, RINGS = L["radius"], L["rings"]
 CIRCLE, ICON = L["circle"], L["icon"]  # 단추 바탕 지름, 아이콘 한 변
 COLORS = L["colors"]
 OPEN_STEPS, CLOSE_STEPS = L["open_steps"], L["close_steps"]
-TEMPLATE = ("home", "창 제목 1")      # 배경색 글상자 (602가 만든 창 틀)
+EASE, CLOSE_EASE = L["ease"], L["close_ease"]  # 매 단계 남은 차이의 1/EASE만큼 커짐, 1/CLOSE_EASE만큼 줄어듦
 SPRITE_TEMPLATE = ("home", "0001_0.png9")  # 그림을 바꿔 쓸 숨은 스프라이트 (_window.round_frame과 같음)
+
+
+FRONTS = ("런처 앞으로", "런처 앞으로 2", "런처 앞으로 3", "런처 앞으로 4", "런처 앞으로 5")  # 무지개 → 판 → 바탕 → 아이콘 → 버튼
 
 
 def ring_positions() -> dict:
@@ -68,23 +75,12 @@ def apply(ctx):
     b = w.b
     for name in ("런처 열림", "런처 움직임"):
         ctx.add_variable(VAR_TEMPLATE, name, 0)
-    for name in ("런처 열기", "런처 닫기", "런처 앞으로", "런처 앞으로 2", "런처 앞으로 3"):
+    for name in ("런처 열기", "런처 닫기") + FRONTS:
         ctx.add_message(name)
     mid = ctx.message_id
     on = lambda name: b.block("when_message_cast", None, mid(name))  # noqa: E731
     cast_wait = lambda name: b.block("message_cast_wait", mid(name), None)  # noqa: E731
     num = b.number
-
-    def textbox(name, x, y, width, height, text, bg, size, before=None):
-        sc = ctx.clone_object(*TEMPLATE, "home", name, before=before)
-        obj = sc.owner
-        ctx.expect(obj["objectType"] == "textBox", "런처 템플릿이 글상자가 아님")
-        obj["entity"].update(x=x, y=y, width=width, height=height, text=text, visible=False, bgColor=bg,
-                             colour=COLORS["text"], lineBreak=True, fontSize=size,
-                             font=f"bold {size}px {FONT}", scaleX=1, scaleY=1)
-        obj["text"] = text
-        obj["sprite"]["sounds"] = []
-        return sc
 
     pictures = json.loads(ROUND_MANIFEST.read_text(encoding="utf-8"))["pictures"]
 
@@ -98,9 +94,15 @@ def apply(ctx):
     # ---- 사분원 판과 단추 ----
     ctx.expect(all(r + CIRCLE / 2 < RADIUS for r, _ in RINGS), "단추가 사분원 밖으로 나감")
     ctx.expect(sorted(a for _, apps in RINGS for a in apps) == [a for a, *_ in APPS], "rings에 앱 1–7이 한 번씩 있어야 함")
-    parts = []  # (script, x, y, 목표 크기, 맨 앞 순서)
-    disc = picture_sprite("런처 판", "launcher_disc", CX + RADIUS / 2, CY + RADIUS / 2)
-    parts.append((disc, CX + RADIUS / 2, CY + RADIUS / 2, RADIUS, 0))
+    parts = []  # (script, x, y, 목표 크기, 시작 크기, 맨 앞 순서)
+    half = (CX + RADIUS / 2, CY + RADIUS / 2)
+    # 로고에서 커져 나오는 무지개 사분원(로고 복제) + 그 위 반투명 남색 판: 단추가 잘 보이면서 로고 색이 비친다
+    k = RADIUS / ctx.object(*LOGO_SRC).owner["entity"]["width"]
+    rainbow = ctx.clone_object(*LOGO_SRC, "home", "런처 무지개", x=half[0], y=half[1], scaleX=k, scaleY=k, visible=False)
+    rainbow.owner["sprite"]["sounds"] = []
+    parts.append((rainbow, *half, RADIUS, LOGO, 0))
+    disc = picture_sprite("런처 판", "launcher_disc", *half)
+    parts.append((disc, *half, RADIUS, LOGO, 1))
 
     def close_seq():
         return [b.set("런처 움직임", 1), b.set("런처 열림", 0), cast_wait("런처 닫기"), b.set("런처 움직임", 0)]
@@ -109,13 +111,13 @@ def apply(ctx):
     for app, label, src, how in APPS:
         x, y = pos[app]
         back = picture_sprite(f"런처 {label} 바탕", "launcher_circle", x, y)
-        parts.append((back, x, y, CIRCLE, 1))
+        parts.append((back, x, y, CIRCLE, 1, 2))
         e = ctx.object("home", src).owner["entity"]
         ctx.expect(e["width"] > 0 and abs(e["width"] - e["height"]) < 1, f"{src}: 정사각 아이콘이 아님")
         k = ICON / e["width"]
         icon = ctx.clone_object("home", src, "home", f"런처 {label}", x=x, y=y, scaleX=k, scaleY=k, visible=False)
         icon.owner["sprite"]["sounds"] = []
-        parts.append((icon, x, y, ICON, 2))
+        parts.append((icon, x, y, ICON, 1, 3))
         def opening(app=app, how=how):
             return [b.set("lastApp", how[0]), b.block("message_cast", mid(how[1]), None)] if how \
                 else [w.cast("창 열기", app)]
@@ -133,30 +135,50 @@ def apply(ctx):
         return b.block("locate_xy", calc(num(CX), "PLUS", calc(num(round(x - CX, 2)), "MULTI", ratio())),
                        calc(num(CY), "PLUS", calc(num(round(y - CY, 2)), "MULTI", ratio())), None)
 
-    fronts = ["런처 앞으로", "런처 앞으로 2", "런처 앞으로 3"]
-    for sc, x, y, full, rank in parts:
-        ctx.add_thread(sc, [on(fronts[rank]), w.front()] + [cast_wait(fronts[rank + 1])] if rank < 2
-                       else [on(fronts[rank]), w.front()])
-        # 글상자가 아니라 스프라이트만: 크기 1에서 목표 크기로 감속하며 (매 단계 남은 차이의 1/3)
-        ctx.add_thread(sc, [on("런처 열기"), b.block("set_scale_size", num(1), None), spread(x, y, full),
+    for rank, name in enumerate(FRONTS[:-1]):  # 앞으로 신호가 차례로 이어진다 (첫 부품이 다음 신호를 보냄)
+        first = next(sc for sc, *_, r in parts if r == rank)
+        ctx.add_thread(first, [on(name), w.front(), cast_wait(FRONTS[rank + 1])])
+        for sc, *_, r in parts:
+            if r == rank and sc is not first:
+                ctx.add_thread(sc, [on(name), w.front()])
+    for sc, x, y, full, start, rank in parts:
+        # 스프라이트만: 시작 크기(판·무지개는 로고 크기)에서 목표 크기로 감속하며 (매 단계 남은 차이의 1/EASE)
+        ctx.add_thread(sc, [on("런처 열기"), b.block("set_scale_size", num(start), None), spread(x, y, full),
                             b.block("show", None),
                             b.block("repeat_basic", num(OPEN_STEPS), None, bodies=([
-                                b.block("change_scale_size", calc(calc(num(full), "MINUS", size()), "DIVIDE", num(3)), None),
+                                b.block("change_scale_size", calc(calc(num(full), "MINUS", size()), "DIVIDE", num(EASE)), None),
                                 spread(x, y, full)],)),
                             b.block("set_scale_size", num(full), None), b.block("locate_xy", num(x), num(y), None)])
         ctx.add_thread(sc, [on("런처 닫기"),
                             b.block("repeat_basic", num(CLOSE_STEPS), None, bodies=([
-                                b.block("change_scale_size", calc(num(0), "MINUS", calc(size(), "DIVIDE", num(2))), None),
+                                b.block("change_scale_size", calc(num(0), "MINUS", calc(size(), "DIVIDE", num(CLOSE_EASE))), None),
                                 spread(x, y, full)],)),
                             b.block("hide", None), b.block("set_scale_size", num(full), None),
                             b.block("locate_xy", num(x), num(y), None)])
 
-    # ---- 버튼 ----
-    bx, by, bs = BUTTON
+    # ---- 버튼: HG 로고 ----
     # 그리기 순서: 독 바로 앞. 순서를 안 주면 장면 맨 뒤(배경 뒤)에 들어가 첫 창이 열리기 전까지 안 보였다
     # (window_compare로 찾음, 2026-12-28).
-    btn = textbox("런처 버튼", bx, by, bs, bs, L["button_text"], COLORS["button"], L["button_font_size"], before="dock")
-    btn.owner["entity"]["visible"] = True
+    lx, ly = CX + LOGO / 2, CY + LOGO / 2
+    k = LOGO / ctx.object(*LOGO_SRC).owner["entity"]["width"]
+    btn = ctx.clone_object(*LOGO_SRC, "home", "런처 버튼", before="dock", x=lx, y=ly, scaleX=k, scaleY=k, visible=True)
+    btn.owner["sprite"]["sounds"] = []
+    # 누르면 로고가 모서리를 붙인 채 잠깐 커졌다(POP) 돌아온다. 그동안 무지개·판이 로고 크기에서 커져 나온다.
+    pop = [b.block("repeat_basic", num(4), None, bodies=([
+               b.block("change_scale_size", calc(calc(num(POP), "MINUS", size()), "DIVIDE", num(2)), None),
+               spread(lx, ly, LOGO)],)),
+           b.block("repeat_basic", num(6), None, bodies=([
+               b.block("change_scale_size", calc(calc(num(LOGO), "MINUS", size()), "DIVIDE", num(2)), None),
+               spread(lx, ly, LOGO)],)),
+           b.block("set_scale_size", num(LOGO), None), b.block("locate_xy", num(lx), num(ly), None)]
+    ctx.add_thread(btn, [on("런처 열기")] + pop)
+    # 무지개는 커지는 동안 점점 투명해져(로고가 메뉴로 번지는 느낌), 다 열리면 남색 판만 남는다. 닫을 때는 반대로.
+    fade = lambda steps, start, step: [  # noqa: E731
+        b.block("change_effect_amount", "transparency", num(start), None),
+        b.block("repeat_basic", num(steps), None,
+                bodies=([b.block("add_effect_amount", "transparency", num(step), None)],))]
+    ctx.add_thread(rainbow, [on("런처 열기")] + fade(OPEN_STEPS, 0, round(100 / OPEN_STEPS, 2)))
+    ctx.add_thread(rainbow, [on("런처 닫기")] + fade(CLOSE_STEPS, 100, round(-100 / CLOSE_STEPS, 2)))
     toggle = [b.guard(b.state("런처 움직임", 0),
                       b.set("런처 움직임", 1),
                       b.choose(b.state("런처 열림", 0),
@@ -166,19 +188,14 @@ def apply(ctx):
     ctx.add_thread(btn, [b.block("when_scene_start", None), b.set("런처 열림", 0), b.set("런처 움직임", 0)])
     ctx.add_thread(btn, [b.block("when_object_click_canceled", None)] + toggle)
     ctx.add_thread(btn, [on("독 앞으로"), w.front()])
-    ctx.add_thread(btn, [on("런처 앞으로 3"), w.front()])  # 메뉴가 열려도 판·단추 앞에
+    ctx.add_thread(btn, [on(FRONTS[-1]), w.front()])  # 메뉴가 열려도 판·단추 앞에
 
     mouse = lambda axis: b.block("coordinate_mouse", None, axis, None)  # noqa: E731
-
-    def inside(left, right, bottom, top_):
-        return b.both(b.both(b.compare(mouse("x"), "GREATER", left), b.compare(mouse("x"), "LESS", right)),
-                      b.both(b.compare(mouse("y"), "GREATER", bottom), b.compare(mouse("y"), "LESS", top_)))
 
     d = lambda axis, c: calc(mouse(axis), "MINUS", num(c))  # noqa: E731
     sq = lambda axis, c: calc(d(axis, c), "MULTI", d(axis, c))  # noqa: E731
     in_panel = b.compare(calc(sq("x", CX), "PLUS", sq("y", CY)),
                          "LESS", num(RADIUS * RADIUS))
-    in_button = inside(bx - bs / 2, bx + bs / 2, by - bs / 2, by + bs / 2)
     ctx.add_thread(btn, [b.block("mouse_clicked", None),
                          b.guard(b.both(b.state("런처 열림", 1), b.state("런처 움직임", 0)),
-                                 b.choose(b.either(in_panel, in_button), [], close_seq()))])
+                                 b.choose(in_panel, [], close_seq()))])  # 로고는 사분원 안: 로고 누르기는 버튼이 닫는다
