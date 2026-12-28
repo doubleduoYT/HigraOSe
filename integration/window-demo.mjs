@@ -136,6 +136,17 @@ try {
   // 모두 닫기 (닫기 애니메이션)
   for (const a of [7, 5, 6, 1]) { await press(`창 닫기 ${a}`).catch((e) => log(e.message)); await page.waitForTimeout(900); }
   await page.waitForTimeout(1200); await snap("all-closed");
+  // 왼쪽 아래 런처 (614): 열기 → 바깥 눌러 닫기 → 런처로 음악·HGAI 열기
+  if (obj("런처 버튼")) {
+    const launcher = async () => { await press("런처 버튼"); await page.waitForTimeout(700); };
+    await launcher(); await snap("launcher-open");
+    { const [px, py] = await toPage(120, 60); await page.mouse.click(px, py); }
+    await page.waitForTimeout(700); await snap("launcher-closed");
+    await launcher(); await press("런처 음악"); await waitOpen(2); await page.waitForTimeout(1500); await snap("launcher-music");
+    await launcher(); await snap("launcher-over-window"); await press("런처 전화"); await waitOpen(3); await page.waitForTimeout(1500); await snap("launcher-phone");
+    log("런처 상태", JSON.stringify(await page.evaluate((ids) => ids.map((id) => Entry.variableContainer.getVariable(id).getValue()),
+      ["런처 열림", "런처 움직임"].map((n) => project.variables.find((v) => v.name === n).id))));
+  }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {
   log("FAILED", e.message); await snap("failed");

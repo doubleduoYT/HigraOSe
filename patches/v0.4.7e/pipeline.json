@@ -176,7 +176,8 @@
         "v047-window-animation",
         "v047-window-dock-front",
         "v047-window-shell-lines",
-        "v047-window-dock-compact"
+        "v047-window-dock-compact",
+        "v047-window-launcher"
       ],
       "requires": [
         "fixes",
