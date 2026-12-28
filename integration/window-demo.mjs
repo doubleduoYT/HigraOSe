@@ -222,6 +222,28 @@ try {
   { const [x, y] = await where("창 제목 1"); const [px, py] = await toPage(x, y); const [qx, qy] = await toPage(x - 40, y - 10);
     await page.mouse.move(px, py); await page.mouse.down(); await page.mouse.move(qx, qy, { steps: 25 }); await page.waitForTimeout(300); await page.mouse.up();
     await page.waitForTimeout(800); await snap("shell-dragged"); log("drag shell"); }
+  // 최대화(617): 제목 표시줄 두 번 누르기 → 전체 화면, 독 숨김 → 복귀 단추로 되돌리기
+  if (obj("창 복귀 1")) {
+    const item2 = (list, a) => item(list, a).then(String);
+    await press("창 제목 1"); await page.waitForTimeout(120); await press("창 제목 1");
+    await waitOpen(1); await page.waitForTimeout(1800); await snap("shell-maximized");
+    if ((await item2("창 최대", 1)) !== "1") fail("최대화 안 됨");
+    { const [bx, by] = await where("셸 bg1"); if (Math.abs(bx) > 1 || Math.abs(by) > 1) fail(`최대화한 셸 배경이 가운데가 아님 (${bx}, ${by})`); }
+    await expectState("최대화", ["1", "*", "*", "*", "*", "*", "*"], { "독 숨김": 1, "활성 창": 1 });
+    await press("창 복귀 1").catch((e) => fail(e.message)); await waitOpen(1); await page.waitForTimeout(1800); await snap("shell-restored");
+    if ((await item2("창 최대", 1)) !== "0") fail("복귀 안 됨");
+    await expectState("복귀", ["1", "*", "*", "*", "*", "*", "*"], { "독 숨김": 0 });
+    // 끌기 범위(W2): 제목 표시줄을 독 아래로 끌어도 독 위에 멈춘다
+    const [x, y] = await where("창 제목 1"); const [px, py] = await toPage(x, y); const [qx, qy] = await toPage(x, -200);
+    await page.mouse.move(px, py); await page.mouse.down(); await page.mouse.move(qx, qy, { steps: 20 }); await page.waitForTimeout(300); await page.mouse.up();
+    await page.waitForTimeout(600);
+    const [, ty] = await where("창 제목 1"); const dockTop = -113 + 86 * 0.42 / 2;
+    log("끌기 범위: 제목 y", ty.toFixed(1), "독 위 끝", dockTop.toFixed(1));
+    if (ty - 10 < dockTop - 1) fail(`제목 표시줄이 독 아래로 감 (${ty})`);
+    await snap("shell-drag-limit");
+    { const [a, b2] = await where("창 제목 1"); const [p1, p2] = await toPage(a, b2); const [r1, r2] = await toPage(a + 40, 100);
+      await page.mouse.move(p1, p2); await page.mouse.down(); await page.mouse.move(r1, r2, { steps: 20 }); await page.waitForTimeout(300); await page.mouse.up(); await page.waitForTimeout(600); }
+  }
 
   // 전화 창 (셸 위로)
   await press("callIcon"); await waitOpen(3); await page.waitForTimeout(1500); await snap("phone-open"); await checkBounds(3, "phone-open");
@@ -236,6 +258,11 @@ try {
   // 설정 → 음악
   await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(2200); await snap("settings-open"); await checkBounds(6, "settings-open");
   await press("설정 musicIcon").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open"); await checkBounds(2, "music-open");
+  { // 음악 창 일시정지 단추 가운데(투명한 막대 사이) 누르기 (617)
+    const before = await value("음악 상태"); await press("음악 startStop"); await page.waitForTimeout(700); const mid = await value("음악 상태");
+    await press("음악 startStop"); await page.waitForTimeout(700); const after = await value("음악 상태");
+    log("음악 창 단추", before, "→", mid, "→", after);
+    if (obj("창 복귀 1") && (mid === before || after !== before)) fail(`음악 창 단추 가운데 누르기 ${before} → ${mid} → ${after}`); }
   // 음악 창 닫고(닫기 애니메이션), 설정 → HGAI
   await press("창 닫기 2"); await waitOpen(2, 0); await page.waitForTimeout(150); await snap("music-closing"); await page.waitForTimeout(1000);
   await press("설정 HGAIIcon").catch((e) => fail(e.message)); await waitOpen(5); await page.waitForTimeout(2000); await snap("hgai-warning");
@@ -293,6 +320,21 @@ try {
       log("미니 플레이어", before, "→", mid, "→", after);
       if (mid === before || after !== before) fail(`미니 플레이어 재생/정지 ${before} → ${mid} → ${after}`);
     } else log("미니 플레이어: 음악이 시작되지 않아 건너뜀");
+  }
+  // 런처 길게 누르기 = 창 전환 (617 묶음): 열린 창의 단추만
+  if (obj("런처 셸 점")) {
+    { const [x, y] = await where("런처 버튼"); const [px, py] = await toPage(x, y);
+      await page.mouse.move(px, py, { steps: 6 }); await page.mouse.down(); await page.waitForTimeout(900); await page.mouse.up(); }
+    await page.waitForTimeout(800); await snap("launcher-switch");
+    await expectState("창 전환", ["*", "*", "*", "*", "*", "*", "*"], { "런처 열림": 1, "런처 전환": 1, "런처 길게": 0 });
+    const vis = async (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getVisible(), obj(n));
+    const st = await stateOf();
+    for (const [a, label] of [[1, "셸"], [2, "음악"], [3, "전화"], [4, "문자"], [5, "HGAI"], [6, "설정"], [7, "전원"]]) {
+      const open = st.windows[a - 1] !== "0", v = await vis(`런처 ${label}`), d = await vis(`런처 ${label} 점`);
+      if (v !== open || d !== open) fail(`창 전환 ${label}: 창 ${st.windows[a - 1]}, 단추 ${v}, 점 ${d}`);
+    }
+    await press("런처 음악"); await page.waitForTimeout(1500); await snap("launcher-switch-music");
+    await expectState("창 전환으로 음악", ["*", "1", "*", "*", "*", "*", "*"], { "활성 창": 2, "런처 열림": 0 });
   }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {

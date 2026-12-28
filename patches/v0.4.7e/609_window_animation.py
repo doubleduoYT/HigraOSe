@@ -47,7 +47,7 @@ def apply(ctx):
     def target(a):
         fx, fy, k = FLOAT[a]
         return [b.set("창 애니 x", fx), b.set("창 애니 y", fy), b.set("창 애니 크기", _num(500 * k)),
-                b.guard(b.state("창 모드", 1), b.set("창 애니 x", 0), b.set("창 애니 y", 0), b.set("창 애니 크기", 500))]
+                b.guard(w.full(a), b.set("창 애니 x", 0), b.set("창 애니 y", 0), b.set("창 애니 크기", 500))]  # 최대화도(617)
 
     def coord(obj, prop):
         return b.block("coordinate_object", None, obj, None, prop)

@@ -39,11 +39,11 @@ TITLE_H = THEME["window"]["title_h"]
 COLORS = THEME["window"]["colors"]
 FONT = THEME["font"]
 
-LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대")
+LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대", "창 최대")  # 창 최대: 1이면 전체 화면으로 연 창(617)
 VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
-        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창")
+        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창", "제목 누른 창", "제목 누른 시각")
 GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동")
-PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기")
+PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기", "창 최대화")
 VAR_TEMPLATE, LIST_TEMPLATE = "디버그 모드", "입력 버퍼"
 LAYER_TOP = 9
 OFFSTAGE = 1000  # 최소화: 창 원점을 무대 밖으로 옮긴다 (앱은 계속 돈다)
@@ -107,6 +107,10 @@ class Window:
 
     def set_item(self, name: str, app, value) -> dict:
         return self.b.block("change_value_list_index", self.list_id(name), self.b.atom(app), self.b.atom(value), None)
+
+    def full(self, app: int) -> dict:
+        """이 창을 전체 화면으로 여는가: 창 모드 1(모바일·태블릿) 또는 창 최대[app] = 1 (617 최대화)."""
+        return self.b.either(self.b.state("창 모드", 1), self.b.compare(self.item("창 최대", app), "EQUAL", 1))
 
     def is_open(self, app: int) -> dict:
         """열림 또는 최소화 (창 열림 > 0). 앱 안 반복은 이 동안 계속 돈다."""
@@ -349,7 +353,7 @@ class Window:
                                                                 self.cast("창 층 올리기", wait=True))]
                         + [b.set("창 대상", 0), b.set("창 층 대상", str(LAYER_TOP)), self.cast("창 층 올리기", wait=True)])
             # 창 열기: 닫힘 → 위치 정하고 앱 시작, 최소화 → 무대 안으로 되돌림, 열림 → 앞으로만
-            place = b.choose(b.state("창 모드", 1),
+            place = b.choose(self.full(a),
                              [self.set_item("창 x", a, 0), self.set_item("창 y", a, 0), self.set_item("창 배율", a, 1)],
                              [self.set_item("창 x", a, fx), self.set_item("창 y", a, fy), self.set_item("창 배율", a, str(fs))])
             start = [place, self.set_item("창 세대", a, b.calc(self.item("창 세대", a), "PLUS", 1)),
@@ -368,6 +372,12 @@ class Window:
                                     self.set_item("창 열림", a, 0), self.cast("앱 닫기", a, wait=True),
                                     self.cast("창 보이기", wait=True)),
                             b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
+            # 최대화·복귀 (617): 앱 부품은 열 때의 배율로 놓이고 창 틀은 정해진 크기라, 열린 창을 닫았다가 새 배율로 다시 연다.
+            # 앱의 상태는 전역 변수·리스트에 있어 그대로 남는다(셸 출력·음악 위치 등, Tess 확인). 모바일(창 모드 1)에서는 안 함.
+            threads.append([self.on("창 최대화", a),
+                            b.guard(b.both(self.state_is(a, 1), b.state("창 모드", 0)),
+                                    self.set_item("창 최대", a, b.calc(b.number(1), "MINUS", self.item("창 최대", a))),
+                                    self.cast("창 닫기", a, wait=True), self.cast("창 열기", a, wait=True))])
             # 최소화: 무대 밖으로 (앱은 계속 돈다)
             threads.append([self.on("창 최소화", a)] + lock_on() +
                            [b.guard(self.state_is(a, 1), *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
@@ -380,7 +390,7 @@ class Window:
                 b.guard(b.either(b.block("is_current_device_type", "mobile"), b.block("is_current_device_type", "tablet")),
                         b.set("창 모드", 1))]
         for a in APPS:
-            body += [self.set_item("창 열림", a, 0), self.set_item("창 층", a, 0)]
+            body += [self.set_item("창 열림", a, 0), self.set_item("창 층", a, 0), self.set_item("창 최대", a, 0)]
         return body
 
 
@@ -394,7 +404,8 @@ class Frame:
 
     def names(self) -> dict:
         a = self.app
-        return {"body": f"창 본문 {a}", "title": f"창 제목 {a}", "min": f"창 최소화 {a}", "close": f"창 닫기 {a}"}
+        return {"body": f"창 본문 {a}", "title": f"창 제목 {a}", "min": f"창 최소화 {a}", "close": f"창 닫기 {a}",
+                "restore": f"창 복귀 {a}"}
 
     def build(self) -> dict:
         ctx, w, b, a = self.w.ctx, self.w, self.w.b, self.app
@@ -412,6 +423,8 @@ class Frame:
                     COLORS["min"], 4.1),
             "close": (fx + hw - T["close_offset"] - inset, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "×",
                       COLORS["close"], 4.2),
+            # 최대화한 창에서만 보이는 복귀 단추(전체 화면의 닫기 왼쪽, 최소화 옆). 떠 있는 창에서는 숨김.
+            "restore": (fx, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "❐", COLORS["min"], 4.1),
         }
         scripts = {}
         for role, (x, y, width, height, text, bg, layer) in spec.items():
@@ -448,6 +461,15 @@ class Frame:
         ctx.add_thread(scripts["close"], [b.block("when_object_click", None), w.cast("창 닫기", a)])
         ctx.add_thread(scripts["min"], [b.block("when_object_click", None), w.cast("창 최소화", a)])
         ctx.add_thread(scripts["title"], click(*self.drag()))
+        ctx.add_thread(scripts["restore"], [b.block("when_object_click", None), w.cast("창 최대화", a)])
+        # 제목 표시줄 두 번 누르기(0.4초 안) = 최대화 (617). 엔트리에는 두 번 누르기 이벤트가 없어 시각을 잰다.
+        timer = b.clock  # 프로젝트 타이머 값
+        ctx.add_thread(scripts["title"], [
+            b.block("when_object_click", None),
+            b.choose(b.both(b.state("제목 누른 창", a),
+                            b.compare(b.calc(timer(), "MINUS", b.get("제목 누른 시각")), "LESS", b.number(0.4))),
+                     [b.set("제목 누른 창", 0), w.cast("창 최대화", a)],
+                     [b.set("제목 누른 창", a), b.set("제목 누른 시각", timer())])])
         return scripts
 
     def visibility(self, role: str, x: float, y: float) -> list[dict]:
@@ -456,19 +478,31 @@ class Frame:
         fx, fy, _ = FLOAT[a]
         rel = lambda axis, v: b.calc(w.origin(axis, a), "PLUS", v)  # noqa: E731
         floating = [b.block("locate_xy", rel("x", _num(x - fx)), rel("y", _num(y - fy)), None), b.block("show", None)]
+        cx, cy = THEME["window"]["fullscreen_close"]
+        step = THEME["window"]["button_w"] + 4
         if role == "close":
-            full = [b.block("locate_xy", *map(b.number, THEME["window"]["fullscreen_close"]), None), b.block("show", None)]
+            full = [b.block("locate_xy", b.number(cx), b.number(cy), None), b.block("show", None)]
+        elif role in ("min", "restore"):
+            k = 1 if role == "min" else 2
+            full = [b.choose(b.state("창 모드", 0),
+                             [b.block("locate_xy", b.number(cx - k * step), b.number(cy), None), b.block("show", None)],
+                             [b.block("hide", None)])]
         else:
             full = [b.block("hide", None)]
+        if role == "restore":
+            floating = [b.block("hide", None)]
         return [w.on("창 보이기"),
-                b.choose(w.is_open(a), [b.choose(b.state("창 모드", 1), full, floating)], [b.block("hide", None)])]
+                b.choose(w.is_open(a), [b.choose(w.full(a), full, floating)], [b.block("hide", None)])]
 
     def drag(self) -> list[dict]:
         """제목 표시줄을 누른 동안 창을 옮긴다 (떠 있는 창만). 제목 표시줄이 무대 안에 남게 제한."""
         w, b, a = self.w, self.w.b, self.app
         mx = lambda: b.block("coordinate_mouse", None, "x", None)  # noqa: E731
         my = lambda: b.block("coordinate_mouse", None, "y", None)  # noqa: E731
-        lim_x, lo_y, hi_y = 240, -135 + 10, 135 - self.hh - TITLE_H
+        # 창 원점 y 아래 끝 = lo_y − hh: 제목 표시줄 아래 끝(원점 + hh)이 독 위 끝보다 위 (W2, 617).
+        # 독 위 끝 = 독 y + 그림 높이 86 × 배율 / 2. 전에는 −125(무대 아래 끝 근처)라 제목 표시줄이 독 뒤로 들어갔다.
+        lo_y = THEME["dock"]["y"] + 86 * THEME["dock"]["scale"] / 2
+        lim_x, hi_y = 240, 135 - self.hh - TITLE_H
         clamp = lambda var, lo, hi: [b.guard(b.compare(b.get(var), "LESS", lo), b.set(var, lo)),  # noqa: E731
                                      b.guard(b.compare(b.get(var), "GREATER", hi), b.set(var, hi))]
         step = ([b.set("드래그 x", b.calc(mx(), "MINUS", b.get("드래그 dx"))),
@@ -478,8 +512,12 @@ class Frame:
                    b.set("창 이동 dy", b.calc(b.get("드래그 y"), "MINUS", w.origin("y", a))),
                    w.set_item("창 x", a, b.get("드래그 x")), w.set_item("창 y", a, b.get("드래그 y")),
                    b.set("창 이동 대상", a), w.cast("창 이동", wait=True)])
-        loop = b.block("repeat_while_true", b.block("is_object_clicked", None), "while", None, bodies=(step,))
-        return [b.guard(b.both(b.state("창 모드", 0), w.state_is(a, 1)),
+        # 떠 있는 창만: 최대화한 창은 끌지 않는다. 두 번 누르기의 두 번째 누르기도 끌기를 시작하므로, 반복 조건에서도 매번 본다
+        # (안 보면 최대화된 뒤에도 마우스를 떼기 전까지 전 위치로 옮겨 전체 화면 창이 밀렸다, Tess 확인).
+        floating = lambda: b.both(b.compare(w.item("창 최대", a), "EQUAL", 0), w.state_is(a, 1))  # noqa: E731
+        loop = b.block("repeat_while_true", b.both(b.block("is_object_clicked", None), floating()), "while", None,
+                       bodies=(step,))
+        return [b.guard(b.both(b.state("창 모드", 0), floating()),
                         b.set("드래그 dx", b.calc(mx(), "MINUS", w.origin("x", a))),
                         b.set("드래그 dy", b.calc(my(), "MINUS", w.origin("y", a))),
                         loop)]

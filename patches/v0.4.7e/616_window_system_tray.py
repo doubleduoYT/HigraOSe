@@ -35,7 +35,7 @@ NOTIFY = {  # 신호: (앱, 제목, 본문 종류, 여는 방법 = 독 아이콘
     "문자 도착": (4, "새 문자", "mesg", ("mesg", "openMesg")),
     "전화 수신": (3, "전화가 왔어요", "call", ("call", "openCall")),
 }
-VARS = ("알림 남은", "알림 보임", "알림 앱", "알림 제목", "알림 본문", "트레이 알림 수")
+VARS = ("알림 남은", "알림 보임", "알림 앱", "알림 제목", "알림 본문", "트레이 알림 수", "독 숨김")  # 독 숨김: 617
 MSGS = ("알림 보이기", "알림 들어오기", "알림 나가기", "알림 글", "알림 앞으로", "알림 앞으로 2", "트레이 앞으로 2", "알림 열기")
 
 
@@ -125,7 +125,7 @@ def apply(ctx):
                                                          b.join(date("DAY"), text("일")))), wait(0.5))])
 
     # 음악 미니 플레이어
-    started = lambda: b.state("음악 시작됨", 1)  # noqa: E731
+    started = lambda: b.both(b.state("음악 시작됨", 1), b.state("독 숨김", 0))  # noqa: E731  (독을 숨기면 같이, 617)
     playing = lambda: b.compare(b.get("음악 상태"), "EQUAL", text("playing"))  # noqa: E731
     look = lambda pid: b.block("change_to_some_shape", b.block("get_pictures", pid), None)  # noqa: E731
     ctx.add_thread(play, [start(), forever(  # 음악 앱 startStop과 같은 규칙: 재생 중이면 resu(일시정지 모양), 아니면 play
@@ -151,7 +151,7 @@ def apply(ctx):
 
     # 알림 수 점
     ctx.add_thread(badge, [start(), b.set("트레이 알림 수", 0), forever(
-        b.choose(b.compare(b.get("트레이 알림 수"), "GREATER", num(0)),
+        b.choose(b.both(b.compare(b.get("트레이 알림 수"), "GREATER", num(0)), b.state("독 숨김", 0)),
                  [write(b.get("트레이 알림 수")), b.block("show", None)], [b.block("hide", None)]), wait(0.2))])
     ctx.add_thread(badge, [tap(), cast("알림 열기")])
 
@@ -162,8 +162,8 @@ def apply(ctx):
         dot = sprite(f"독 표시점 {app}", "dock_dot", e["x"], e["y"] + DOT["dy"], visible=False)
         state = lambda v, app=app: w.state_is(app, v)  # noqa: E731
         ctx.add_thread(dot, [start(), forever(
-            b.choose(state(1), [b.block("change_effect_amount", "transparency", num(0), None), b.block("show", None)],
-                     [b.choose(state(2), [b.block("change_effect_amount", "transparency",
+            b.choose(b.both(state(1), b.state("독 숨김", 0)), [b.block("change_effect_amount", "transparency", num(0), None), b.block("show", None)],
+                     [b.choose(b.both(state(2), b.state("독 숨김", 0)), [b.block("change_effect_amount", "transparency",
                                                   num(DOT["minimized_transparency"]), None), b.block("show", None)],
                                [b.block("hide", None)])]), wait(0.1))])
         dots.append(dot)

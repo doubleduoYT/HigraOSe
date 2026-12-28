@@ -179,7 +179,8 @@
         "v047-window-dock-compact",
         "v047-window-launcher",
         "v047-window-round-fit",
-        "v047-window-system-tray"
+        "v047-window-system-tray",
+        "v047-window-maximize"
       ],
       "requires": [
         "fixes",

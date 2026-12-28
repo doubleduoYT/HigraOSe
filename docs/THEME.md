@@ -17,6 +17,7 @@
 | `animation` | 열기·닫기 단계 수, 감속(`ease`), 열 때 투명도 | 609 |
 | `dock` | 독·아이콘 배율(613 이전 크기 기준)과 y | 613 |
 | `tray`, `toast`, `dock_dot` | 트레이(자리·크기·색·시계·음악 단추 자리·알림 점), 알림(자리·크기·색·글자·보이는 시간·단계), 독 표시점. 바꾸면 build.py | 616 (WINDOW_SPEC §24) |
+| `launcher.long_press` | 런처 로고를 이만큼(초) 누르고 있으면 창 전환 메뉴 | 617 (WINDOW_SPEC §25) |
 | `launcher` | HG 로고 버튼 크기·누를 때 크기, 사분원 모서리·반지름, 호(반지름, 앱 순서), 단추·아이콘 크기, 열고 닫는 단계·감속, 색(8자리 = 알파). 바꾸면 `python3 assets/window-round/build.py` | 614 (WINDOW_SPEC §23) |
 | `shell.max_lines` | 셸 화면에 남기는 줄 수 | 612 |
 

@@ -16,6 +16,8 @@
 - 판 바깥(버튼 제외)을 누르면 닫힘. 단추를 누르면 메뉴를 닫고 그 앱을 연다:
   셸·전화·문자·설정·전원은 독 아이콘과 같은 신호(열기 애니메이션 포함), 음악·HGAI는 `창 열기 N`.
 - 움직이는 중에는 다른 입력을 무시(`런처 움직임`), 열린 상태는 `런처 열림`.
+- 창 전환(617 묶음): 로고를 길게(`long_press`초) 누르면 열린 창의 단추만 보이는 메뉴(`런처 전환` 1). 단추 아래 점은
+  열린 창(흐리면 최소화). 단추를 누르면 독 아이콘과 같은 신호라 열린 창은 앞으로, 최소화한 창은 되돌아온다.
 크기·자리·색은 theme.json `launcher`.
 """
 import json
@@ -73,7 +75,7 @@ APPS = [
 def apply(ctx):
     w = Window(ctx)
     b = w.b
-    for name in ("런처 열림", "런처 움직임"):
+    for name in ("런처 열림", "런처 움직임", "런처 길게", "런처 전환"):
         ctx.add_variable(VAR_TEMPLATE, name, 0)
     for name in ("런처 열기", "런처 닫기") + FRONTS:
         ctx.add_message(name)
@@ -100,9 +102,9 @@ def apply(ctx):
     k = RADIUS / ctx.object(*LOGO_SRC).owner["entity"]["width"]
     rainbow = ctx.clone_object(*LOGO_SRC, "home", "런처 무지개", x=half[0], y=half[1], scaleX=k, scaleY=k, visible=False)
     rainbow.owner["sprite"]["sounds"] = []
-    parts.append((rainbow, *half, RADIUS, LOGO, 0))
+    parts.append((rainbow, *half, RADIUS, LOGO, 0, None))
     disc = picture_sprite("런처 판", "launcher_disc", *half)
-    parts.append((disc, *half, RADIUS, LOGO, 1))
+    parts.append((disc, *half, RADIUS, LOGO, 1, None))
 
     def close_seq():
         return [b.set("런처 움직임", 1), b.set("런처 열림", 0), cast_wait("런처 닫기"), b.set("런처 움직임", 0)]
@@ -111,13 +113,17 @@ def apply(ctx):
     for app, label, src, how in APPS:
         x, y = pos[app]
         back = picture_sprite(f"런처 {label} 바탕", "launcher_circle", x, y)
-        parts.append((back, x, y, CIRCLE, 1, 2))
+        parts.append((back, x, y, CIRCLE, 1, 2, app))
         e = ctx.object("home", src).owner["entity"]
         ctx.expect(e["width"] > 0 and abs(e["width"] - e["height"]) < 1, f"{src}: 정사각 아이콘이 아님")
         k = ICON / e["width"]
         icon = ctx.clone_object("home", src, "home", f"런처 {label}", x=x, y=y, scaleX=k, scaleY=k, visible=False)
         icon.owner["sprite"]["sounds"] = []
-        parts.append((icon, x, y, ICON, 1, 3))
+        parts.append((icon, x, y, ICON, 1, 3, app))
+        # 열린 창 표시점 (616 독 표시점과 같은 그림): 단추 아래쪽 안. 열림 1이면 보이고, 2(최소화)면 흐리게
+        dy = y - CIRCLE / 2 + 4
+        dot = picture_sprite(f"런처 {label} 점", "dock_dot", x, dy)
+        parts.append((dot, x, dy, THEME["dock_dot"]["size"], 1, 3, -app))
         def opening(app=app, how=how):
             return [b.set("lastApp", how[0]), b.block("message_cast", mid(how[1]), None)] if how \
                 else [w.cast("창 열기", app)]
@@ -136,19 +142,30 @@ def apply(ctx):
                        calc(num(CY), "PLUS", calc(num(round(y - CY, 2)), "MULTI", ratio())), None)
 
     for rank, name in enumerate(FRONTS[:-1]):  # 앞으로 신호가 차례로 이어진다 (첫 부품이 다음 신호를 보냄)
-        first = next(sc for sc, *_, r in parts if r == rank)
+        first = next(p[0] for p in parts if p[5] == rank)
         ctx.add_thread(first, [on(name), w.front(), cast_wait(FRONTS[rank + 1])])
-        for sc, *_, r in parts:
+        for sc, *_, r, _ in parts:
             if r == rank and sc is not first:
                 ctx.add_thread(sc, [on(name), w.front()])
-    for sc, x, y, full, start, rank in parts:
+    closed = lambda app: b.compare(b.item("창 열림", num(app)), "EQUAL", num(0))  # noqa: E731
+    for sc, x, y, full, start, rank, app in parts:
         # 스프라이트만: 시작 크기(판·무지개는 로고 크기)에서 목표 크기로 감속하며 (매 단계 남은 차이의 1/EASE)
-        ctx.add_thread(sc, [on("런처 열기"), b.block("set_scale_size", num(start), None), spread(x, y, full),
-                            b.block("show", None),
-                            b.block("repeat_basic", num(OPEN_STEPS), None, bodies=([
-                                b.block("change_scale_size", calc(calc(num(full), "MINUS", size()), "DIVIDE", num(EASE)), None),
-                                spread(x, y, full)],)),
-                            b.block("set_scale_size", num(full), None), b.block("locate_xy", num(x), num(y), None)])
+        grow = [b.block("set_scale_size", num(start), None), spread(x, y, full), b.block("show", None),
+                b.block("repeat_basic", num(OPEN_STEPS), None, bodies=([
+                    b.block("change_scale_size", calc(calc(num(full), "MINUS", size()), "DIVIDE", num(EASE)), None),
+                    spread(x, y, full)],)),
+                b.block("set_scale_size", num(full), None), b.block("locate_xy", num(x), num(y), None)]
+        if app is None:
+            body = grow
+        elif app > 0:  # 앱 단추: 창 전환(길게 누르기)이면 열린 창의 단추만
+            body = [b.choose(b.both(b.state("런처 전환", 1), closed(app)), [b.block("hide", None)], grow)]
+        else:  # 표시점: 창이 닫혀 있으면 숨김, 최소화면 흐리게
+            dim = b.compare(b.item("창 열림", num(-app)), "EQUAL", num(2))
+            body = [b.choose(closed(-app), [b.block("hide", None)],
+                             [b.block("change_effect_amount", "transparency", num(0), None),
+                              b.guard(dim, b.block("change_effect_amount", "transparency",
+                                                   num(THEME["dock_dot"]["minimized_transparency"]), None))] + grow)]
+        ctx.add_thread(sc, [on("런처 열기")] + body)
         ctx.add_thread(sc, [on("런처 닫기"),
                             b.block("repeat_basic", num(CLOSE_STEPS), None, bodies=([
                                 b.block("change_scale_size", calc(num(0), "MINUS", calc(size(), "DIVIDE", num(CLOSE_EASE))), None),
@@ -179,14 +196,21 @@ def apply(ctx):
                 bodies=([b.block("add_effect_amount", "transparency", num(step), None)],))]
     ctx.add_thread(rainbow, [on("런처 열기")] + fade(OPEN_STEPS, 0, round(100 / OPEN_STEPS, 2)))
     ctx.add_thread(rainbow, [on("런처 닫기")] + fade(CLOSE_STEPS, 100, round(-100 / CLOSE_STEPS, 2)))
-    toggle = [b.guard(b.state("런처 움직임", 0),
-                      b.set("런처 움직임", 1),
-                      b.choose(b.state("런처 열림", 0),
-                               [b.set("런처 열림", 1), cast_wait("런처 앞으로"), cast_wait("런처 열기")],
-                               [b.set("런처 열림", 0), cast_wait("런처 닫기")]),
-                      b.set("런처 움직임", 0))]
-    ctx.add_thread(btn, [b.block("when_scene_start", None), b.set("런처 열림", 0), b.set("런처 움직임", 0)])
+    open_seq = lambda switch: [b.set("런처 움직임", 1), b.set("런처 전환", switch), b.set("런처 열림", 1),  # noqa: E731
+                               cast_wait("런처 앞으로"), cast_wait("런처 열기"), b.set("런처 움직임", 0)]
+    toggle = [b.choose(b.state("런처 길게", 1), [b.set("런처 길게", 0)],  # 길게 누른 뒤 떼기는 무시
+                       [b.guard(b.state("런처 움직임", 0),
+                                b.choose(b.state("런처 열림", 0), open_seq(0),
+                                         [b.set("런처 움직임", 1), b.set("런처 열림", 0), cast_wait("런처 닫기"),
+                                          b.set("런처 움직임", 0)]))])]
+    ctx.add_thread(btn, [b.block("when_scene_start", None), b.set("런처 열림", 0), b.set("런처 움직임", 0),
+                         b.set("런처 길게", 0), b.set("런처 전환", 0)])
     ctx.add_thread(btn, [b.block("when_object_click_canceled", None)] + toggle)
+    # 길게 누르기(LONG초) = 창 전환: 열린 창의 단추만 보이는 메뉴 (누르면 그 창을 앞으로·최소화에서 되돌림)
+    ctx.add_thread(btn, [b.block("when_object_click", None), b.block("wait_second", num(L["long_press"]), None),
+                         b.guard(b.both(b.block("is_object_clicked", None),
+                                        b.both(b.state("런처 열림", 0), b.state("런처 움직임", 0))),
+                                 b.set("런처 길게", 1), *open_seq(1))])
     ctx.add_thread(btn, [on("독 앞으로"), w.front()])
     ctx.add_thread(btn, [on(FRONTS[-1]), w.front()])  # 메뉴가 열려도 판·단추 앞에
 
