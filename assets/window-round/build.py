@@ -84,6 +84,36 @@ def system_images(theme: dict):
     yield "dock_dot", circle
 
 
+def app_icons(theme: dict):
+    """새 앱 아이콘 (618): 계산기·시계·메모. 런처가 정사각 아이콘으로 복제한다. 직접 그린 단순 도형."""
+    c = theme["apps"]
+    n = 32 * PX
+    def base():
+        # 바탕 없음: 런처의 둥근 단추 바탕 위에 그림만 (바탕 사각형을 넣으면 원 안에 네모가 겹쳐 보였다)
+        im = Image.new("RGBA", (n, n))
+        return im, ImageDraw.Draw(im)
+    im, d = base()  # 계산기: 화면 한 줄 + 3×3 단추
+    u = n / 32
+    d.rounded_rectangle((7 * u, 5 * u, 25 * u, 11 * u), 2 * u, fill=c["icon_fg"])
+    for i in range(3):
+        for j in range(3):
+            x, y = 7 * u + i * 6.5 * u, 14 * u + j * 4.5 * u
+            d.rounded_rectangle((x, y, x + 5 * u, y + 3.5 * u), u, fill=c["icon_accent"] if (i, j) == (2, 2) else c["icon_fg"])
+    yield "icon_calc", im
+    im, d = base()  # 시계: 원 + 바늘
+    d.ellipse((5 * u, 5 * u, 27 * u, 27 * u), outline=c["icon_fg"], width=int(2.5 * u))
+    d.line((16 * u, 16 * u, 16 * u, 9 * u), fill=c["icon_fg"], width=int(2.5 * u))
+    d.line((16 * u, 16 * u, 21 * u, 19 * u), fill=c["icon_accent"], width=int(2.5 * u))
+    yield "icon_clock", im
+    im, d = base()  # 메모: 종이 + 줄
+    d.rounded_rectangle((8 * u, 5 * u, 24 * u, 27 * u), 2 * u, fill=c["icon_fg"])
+    for k in range(4):
+        y = 10 * u + k * 4 * u
+        d.line((11 * u, y, 21 * u if k < 3 else 17 * u, y), fill="#33496b", width=int(1.5 * u))
+    d.polygon(((19 * u, 27 * u), (24 * u, 22 * u), (24 * u, 27 * u)), fill=c["icon_accent"])
+    yield "icon_memo", im
+
+
 def outputs(theme: dict):
     manifest = {}
     images = {}
@@ -93,6 +123,7 @@ def outputs(theme: dict):
     images.append(("settings_sheet", lambda: sheet_image(theme)))
     images += [(name, lambda image=image: image) for name, image in launcher_images(theme)]
     images += [(name, lambda image=image: image) for name, image in system_images(theme)]
+    images += [(name, lambda image=image: image) for name, image in app_icons(theme)]
     for name, draw in images:
         encoded = io.BytesIO()
         draw().save(encoded, format="PNG", compress_level=9)

@@ -69,6 +69,9 @@ APPS = [
     (5, "HGAI", "설정 HGAIIcon", None),
     (6, "설정", "moreIcon", ("0", "창 열기 애니 6")),
     (7, "전원", "powerIcon", ("0", "창 열기 애니 7")),
+    (8, "계산기", "계산기 아이콘", None),  # 8–10: 618이 만든 숨은 아이콘
+    (9, "시계", "시계 아이콘", None),
+    (10, "메모", "메모 아이콘", None),
 ]
 
 
@@ -95,7 +98,7 @@ def apply(ctx):
 
     # ---- 사분원 판과 단추 ----
     ctx.expect(all(r + CIRCLE / 2 < RADIUS for r, _ in RINGS), "단추가 사분원 밖으로 나감")
-    ctx.expect(sorted(a for _, apps in RINGS for a in apps) == [a for a, *_ in APPS], "rings에 앱 1–7이 한 번씩 있어야 함")
+    ctx.expect(sorted(a for _, apps in RINGS for a in apps) == [a for a, *_ in APPS], "rings에 앱이 한 번씩 있어야 함")
     parts = []  # (script, x, y, 목표 크기, 시작 크기, 맨 앞 순서)
     half = (CX + RADIUS / 2, CY + RADIUS / 2)
     # 로고에서 커져 나오는 무지개 사분원(로고 복제) + 그 위 반투명 남색 판: 단추가 잘 보이면서 로고 색이 비친다

@@ -34,6 +34,7 @@ DOCK_APPS = {"callIcon": 3, "mesgIcon": 4, "shellIcon": 1, "moreIcon": 6, "power
 NOTIFY = {  # 신호: (앱, 제목, 본문 종류, 여는 방법 = 독 아이콘과 같은 lastApp·신호)
     "문자 도착": (4, "새 문자", "mesg", ("mesg", "openMesg")),
     "전화 수신": (3, "전화가 왔어요", "call", ("call", "openCall")),
+    "타이머 끝": (9, "타이머", "timer", None),  # 618 시계 앱. 여는 방법 없음 = 창 열기 9
 }
 VARS = ("알림 남은", "알림 보임", "알림 앱", "알림 제목", "알림 본문", "트레이 알림 수", "독 숨김")  # 독 숨김: 617
 MSGS = ("알림 보이기", "알림 들어오기", "알림 나가기", "알림 글", "알림 앞으로", "알림 앞으로 2", "트레이 앞으로 2", "알림 열기")
@@ -197,8 +198,9 @@ def apply(ctx):
     # 알림 열기: 알림을 닫고 그 앱을 연다 (독 아이콘과 같은 신호)
     opening = []
     for signal, (app, _, _, how) in NOTIFY.items():
-        opening.append(b.guard(b.state("알림 앱", app), b.set("lastApp", how[0]),
-                               b.block("message_cast", mid(how[1]), None)))
+        opening.append(b.guard(b.state("알림 앱", app), *([b.set("lastApp", how[0]),
+                                                          b.block("message_cast", mid(how[1]), None)]
+                                                         if how else [w.cast("창 열기", app)])))
     ctx.add_thread(toast, [on("알림 열기"), b.set("트레이 알림 수", 0),
                            b.guard(b.state("알림 보임", 1), b.set("알림 남은", 0), b.set("알림 보임", 0),
                                    cast("알림 나가기")), *opening])
@@ -218,7 +220,8 @@ def apply(ctx):
     contact = lambda: b.item("통신 연락처 이름", num(1))  # noqa: E731  (문자·전화 수신 모두 연락처 1번에서 온다)
     for signal, (app, head, kind, _) in NOTIFY.items():
         front_open = b.both(b.state("활성 창", app), w.state_is(app, 1))
-        body_text = b.join(contact(), text(": 가상 안내 메시지")) if kind == "mesg" else contact()
+        body_text = (b.join(contact(), text(": 가상 안내 메시지")) if kind == "mesg" else
+                     text("시간이 다 됐어요") if kind == "timer" else contact())
         ctx.add_thread(toast, [on(signal),
                                b.choose(front_open, [],
                                         [b.set("알림 앱", app), b.set("알림 제목", text(head)), b.set("알림 본문", body_text),

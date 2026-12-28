@@ -24,6 +24,14 @@
       "width": 488,
       "height": 318
     },
+    "frame_536x345": {
+      "source": "frame_536x345.png",
+      "filename": "6757fae07eed32a88c7a118679bc2a17",
+      "sha256": "6757fae07eed32a88c7a118679bc2a17d722755c100ecedbc8282509a35d0edd",
+      "bytes": 1503,
+      "width": 536,
+      "height": 345
+    },
     "settings_sheet": {
       "source": "settings_sheet.png",
       "filename": "6dc91c96b9c1a5f39a566afc068dca3b",
@@ -34,19 +42,19 @@
     },
     "launcher_disc": {
       "source": "launcher_disc.png",
-      "filename": "682d22a84495ef2db4a439fdd29aa174",
-      "sha256": "682d22a84495ef2db4a439fdd29aa17416902d18ccf956ff1dfdf6466ef0d81d",
-      "bytes": 1273,
-      "width": 280,
-      "height": 280
+      "filename": "b263a85389979c0595df1d27d37cc2d1",
+      "sha256": "b263a85389979c0595df1d27d37cc2d10546210b802c4052892104bbdba34315",
+      "bytes": 1328,
+      "width": 292,
+      "height": 292
     },
     "launcher_circle": {
       "source": "launcher_circle.png",
-      "filename": "06b096fab64e365ef1eba090afc7a6ad",
-      "sha256": "06b096fab64e365ef1eba090afc7a6ad3dfa351b038c7c40a03f5d7bfc954397",
-      "bytes": 388,
-      "width": 68,
-      "height": 68
+      "filename": "61194a3278b24f988cbd3adbb110de3e",
+      "sha256": "61194a3278b24f988cbd3adbb110de3ed66d5a1a16f6066c318a959c1a93ed46",
+      "bytes": 324,
+      "width": 60,
+      "height": 60
     },
     "tray": {
       "source": "tray.png",
@@ -71,6 +79,30 @@
       "bytes": 109,
       "width": 8,
       "height": 8
+    },
+    "icon_calc": {
+      "source": "icon_calc.png",
+      "filename": "b3389a8a527accaa3efe557078202b2f",
+      "sha256": "b3389a8a527accaa3efe557078202b2f8d296e5441b96b0c662ae0e20baaae52",
+      "bytes": 225,
+      "width": 64,
+      "height": 64
+    },
+    "icon_clock": {
+      "source": "icon_clock.png",
+      "filename": "b402615cccf8d22ba8a8128f5fb9e2ef",
+      "sha256": "b402615cccf8d22ba8a8128f5fb9e2ef220bb5dd660f239823a27181dd231f4c",
+      "bytes": 412,
+      "width": 64,
+      "height": 64
+    },
+    "icon_memo": {
+      "source": "icon_memo.png",
+      "filename": "2681b93088d9522bd0fc8f59b8580661",
+      "sha256": "2681b93088d9522bd0fc8f59b8580661e1b57022e40c83e2aa035ac685a70e70",
+      "bytes": 266,
+      "width": 64,
+      "height": 64
     }
   }
 }

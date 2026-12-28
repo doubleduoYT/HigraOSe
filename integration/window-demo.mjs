@@ -336,6 +336,64 @@ try {
     await press("런처 음악"); await page.waitForTimeout(1500); await snap("launcher-switch-music");
     await expectState("창 전환으로 음악", ["*", "1", "*", "*", "*", "*", "*"], { "활성 창": 2, "런처 열림": 0 });
   }
+  // 작은 앱 (618): 런처로 계산기·시계·메모 열기
+  if (obj("계산기 화면")) {
+    const text = (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj(n));
+    const launch = async (label, a) => {
+      await press("런처 버튼"); await page.waitForTimeout(1300); await press(`런처 ${label}`);
+      await waitOpen(a); await page.waitForTimeout(1500);
+    };
+    // 계산기: 12 + 7 × 2 = 38 (누른 차례대로), 0.1 + 0.2 = 0.3, 1 ÷ 0 = 오류, ← 지우기
+    await launch("계산기", 8); await checkBounds(8, "calc-open");
+    const keys = async (seq) => { for (const k of seq) { await press(`계산기 단추 ${k}`); await page.waitForTimeout(150); } await page.waitForTimeout(250); };
+    await keys(["1", "2", "+", "7", "×"]);
+    if ((await text("계산기 식")).trim() !== "19 ×") fail(`계산기 식 "${await text("계산기 식")}"`);
+    await keys(["2", "="]); const r1 = await value("계산 화면"); await snap("calc-38");
+    await keys(["C", ".", "1", "+", "0", ".", "2", "="]); const r2 = await value("계산 화면");
+    await keys(["1", "÷", "0", "="]); const r3 = await value("계산 화면");
+    await keys(["C", "4", "5", "6", "←"]); const r4 = await value("계산 화면");
+    log("계산기", r1, r2, r3, r4);
+    if (r1 !== "38" || r2 !== "0.3" || r3 !== "오류" || r4 !== "45") fail(`계산기 ${r1} ${r2} ${r3} ${r4}`);
+    // 시계: 시각 형식, 스톱워치 1초쯤, 타이머 10초 → 알림 → 눌러 시계 창
+    await launch("시계", 9); await checkBounds(9, "clock-open");
+    const big = await text("시계 시각");
+    if (!/^오[전후] \d{1,2}:\d{2}:\d{2}$/.test(big)) fail(`시계 시각 "${big}"`);
+    await press("시계 스톱워치 시작"); await page.waitForTimeout(1200); await press("시계 스톱워치 시작");
+    await page.waitForTimeout(300); const swText = await text("시계 스톱워치");
+    const swv = Number(await value("스톱워치 누적"));
+    log("시계", big, "스톱워치", swText, swv.toFixed(2));
+    if (!(swv > 0.8 && swv < 2.5) || !/^0:0[12]\.\d$/.test(swText)) fail(`스톱워치 ${swText} ${swv}`);
+    await press("시계 타이머 0"); await press("시계 타이머 10초"); await page.waitForTimeout(300);
+    if ((await text("시계 타이머")) !== "0:10") fail(`타이머 설정 "${await text("시계 타이머")}"`);
+    await press("시계 타이머 시작"); await page.waitForTimeout(2500); await snap("clock-timer");
+    log("타이머 남은", await text("시계 타이머"));
+    await press("창 최소화 9"); await waitOpen(9, 2);
+    { const t0 = Date.now(); while (Date.now() - t0 < 12_000 && await value("알림 앱") !== "9") await page.waitForTimeout(200); }
+    await page.waitForTimeout(800); await snap("timer-toast");
+    if (await value("알림 앱") !== "9" || await value("타이머 상태") !== "0") fail(`타이머 알림 ${await value("알림 앱")} ${await value("타이머 상태")}`);
+    if ((await text("알림 제목")) !== "타이머") fail(`알림 제목 "${await text("알림 제목")}"`);
+    await press("알림"); await waitOpen(9); await page.waitForTimeout(800);
+    await expectState("타이머 알림으로 시계", [], { "활성 창": 9 });
+    // 메모: notes.txt 내용, 줄 추가(묻기 답), 마지막 줄 지우기, 셸과 같은 파일
+    await launch("메모", 10); await checkBounds(10, "notes-open");
+    const before = await text("메모 내용");
+    const answer = async (t) => { await page.waitForTimeout(500);
+      await page.evaluate((t) => { Entry.stage.inputField.value(t); Entry.dispatchEvent("canvasInputComplete"); }, t);
+      await page.waitForTimeout(900); };
+    await press("메모 줄 추가"); await answer("장보기: 우유");
+    await press("메모 줄 추가"); await answer("숙제 하기");
+    const after = await text("메모 내용"); await snap("notes-added");
+    if (!after.endsWith("장보기: 우유\n숙제 하기")) fail(`메모 추가 "${after}"`);
+    await press("메모 마지막 줄"); await page.waitForTimeout(800);
+    const popped = await text("메모 내용");
+    if (!popped.endsWith("장보기: 우유") || popped.includes("숙제")) fail(`마지막 줄 지우기 "${popped}"`);
+    const file = await page.evaluate(([p, c]) => { const P = Entry.variableContainer.getList(p).getArray().map((x) => x.data);
+      const C = Entry.variableContainer.getList(c).getArray().map((x) => x.data); return C[P.indexOf("/home/guest/notes.txt")]; },
+      [listId("셸 FS 경로"), listId("셸 FS 내용")]);
+    log("메모", JSON.stringify(before.slice(0, 40)), "→ 파일 끝", JSON.stringify(String(file).slice(-30)));
+    if (!String(file).endsWith("рд장보기: 우유")) fail(`notes.txt "${file}"`);
+    await snap("notes-popped");
+  }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {
   fail("중단: " + e.message); await snap("failed");
