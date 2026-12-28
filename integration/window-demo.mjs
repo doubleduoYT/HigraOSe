@@ -241,6 +241,7 @@ try {
   if (obj("창 복귀 1")) {
     const item2 = (list, a) => item(list, a).then(String);
     await press("창 제목 1"); await page.waitForTimeout(120); await press("창 제목 1");
+    await page.waitForTimeout(140); await snap("shell-maximizing");  // 620: 창 모양 판이 커지는 중
     await waitOpen(1); await page.waitForTimeout(1800); await snap("shell-maximized");
     if ((await item2("창 최대", 1)) !== "1") fail("최대화 안 됨");
     { const [bx, by] = await where("셸 bg1"); if (Math.abs(bx) > 1 || Math.abs(by) > 1) fail(`최대화한 셸 배경이 가운데가 아님 (${bx}, ${by})`); }
@@ -268,7 +269,19 @@ try {
   // 문자 창
   await press("mesgIcon"); await waitOpen(4); await page.waitForTimeout(1500); await snap("messages-open"); await checkBounds(4, "messages-open");
   // 최소화·닫기
-  await press("창 최소화 4"); await waitOpen(4, 2); await page.waitForTimeout(800); await snap("messages-minimized");
+  await press("창 최소화 4"); await waitOpen(4, 2); await page.waitForTimeout(90); await snap("messages-minimizing");  // 620
+  { const v = await page.evaluate((id) => Entry.container.getObject(id).entity.getVisible(), obj("opclAnim"));
+    if (!v) log("최소화 애니 판이 안 보임(이미 끝났을 수 있음)"); }
+  await page.waitForTimeout(800); await snap("messages-minimized");
+  { // 되돌리기(620): 최소화된 창을 창 열기로 → 아이콘에서 창 자리로 커진 뒤 창이 돌아옴
+    const id = project.messages.find((x) => x.name === "창 열기 4")?.id;
+    if (id && project.messages.some((x) => x.name === "창 복원 애니 4")) {
+      await page.evaluate((m) => { Entry.engine.raiseMessage(m); }, id); await page.waitForTimeout(150); await snap("messages-restoring");
+      await waitOpen(4); await page.waitForTimeout(900); await snap("messages-restored");
+      const anim = await page.evaluate((i) => Entry.container.getObject(i).entity.getVisible(), obj("opclAnim"));
+      if (anim) fail("되돌린 뒤 애니 판이 남아 있음");
+      await press("창 최소화 4"); await waitOpen(4, 2); await page.waitForTimeout(800);
+    } }
   await press("창 닫기 3"); await waitOpen(3, 0); await page.waitForTimeout(1200); await snap("phone-closed");
   // 설정 → 음악
   await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(2200); await snap("settings-open"); await checkBounds(6, "settings-open");
@@ -410,6 +423,7 @@ try {
     const after = await text("메모 내용"); await snap("notes-added");
     if (!after.endsWith("장보기: 우유\n숙제 하기")) fail(`메모 추가 "${after}"`);
     await press("메모 마지막 줄"); await page.waitForTimeout(800);
+    { const t0 = Date.now(); while (Date.now() - t0 < 4000 && (await text("메모 내용")).includes("숙제")) await page.waitForTimeout(200); }  // 표시 스레드가 늦을 때
     const popped = await text("메모 내용");
     if (!popped.endsWith("장보기: 우유") || popped.includes("숙제")) fail(`마지막 줄 지우기 "${popped}"`);
     const file = await page.evaluate(([p, c]) => { const P = Entry.variableContainer.getList(p).getArray().map((x) => x.data);

@@ -132,9 +132,20 @@ def apply(ctx):
                  [write(join(join(join(text("최저 "), b.get("날씨 최저")), text("° / 최고 ")),
                              join(b.get("날씨 최고"), text("°"))))]), wait(1))])
     # 켜기/끄기
-    for sc in (clock, day, sky, temp, clock_card, weather_card):
-        ctx.add_thread(sc, [start(), forever(
-            b.choose(b.state("위젯 켜짐", 1), [b.block("show", None)], [b.block("hide", None)]), wait(0.2))])
+    # 켜고 끌 때 서서히 사라지고 나타난다(사용자 요청 "끊기면서 바뀌는 거 자연스럽게", 8단계 ≈ 0.13초)
+    eff = lambda v: b.block("change_effect_amount", "transparency", num(v), None)  # noqa: E731
+    add = lambda v: b.block("add_effect_amount", "transparency", num(v), None)  # noqa: E731
+    steps = lambda v: b.block("repeat_basic", num(8), None, bodies=([add(v)],))  # noqa: E731
+    # 글상자에는 투명도 효과가 없다(Tess: change_effect_amount 오류) → 글은 끌 때 먼저 숨고 켤 때 판이 다 나타난 뒤 보인다
+    for sc in (clock_card, weather_card):
+        ctx.add_thread(sc, [start(), eff(0), b.block("show", None), forever(
+            b.block("wait_until_true", b.state("위젯 켜짐", 0), None), steps(12.5), b.block("hide", None),
+            b.block("wait_until_true", b.state("위젯 켜짐", 1), None), eff(100), b.block("show", None), steps(-12.5), eff(0))])
+    for sc in (clock, day, sky, temp):
+        ctx.add_thread(sc, [start(), b.block("show", None), forever(
+            b.block("wait_until_true", b.state("위젯 켜짐", 0), None), b.block("hide", None),
+            b.block("wait_until_true", b.state("위젯 켜짐", 1), None), b.block("wait_second", num(0.15), None),
+            b.guard(b.state("위젯 켜짐", 1), b.block("show", None)))])
 
     # ---- 예전 런처 화면(more: 올라오는 판 + 음악·HGAI 아이콘)을 지운다 (사용자 요청 2026-12-28) ----
     # 런처는 614의 사분원 메뉴가 맡는다. 음악·HGAI 아이콘 그림은 그 메뉴가 쓰므로 home에 숨은 원본으로만 남긴다(스크립트 없음).

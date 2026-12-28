@@ -73,7 +73,8 @@ def apply(ctx):
                          bodies=(ease(tx(), ty(), ts(), EASE) + [fade_by(_num(-OPEN_FADE / OPEN_STEPS))],)),
                  fade(0), b.block("locate_xy", tx(), ty(), None), b.block("set_scale_size", ts(), None)]
                 + ani_last() +
-                [w.cast("창 열기", a), b.block("wait_until_true", ready, None),
+                [b.set("창 애니 건너뛰기", 1),  # 620: 최소화에서 되돌릴 때 관리자의 복원 애니를 또 하지 않게
+                 w.cast("창 열기", a), b.block("wait_until_true", ready, None),
                  b.block("repeat_basic", b.number(OUT_STEPS), None, bodies=([fade_by(_num(100 / OUT_STEPS))],)),
                  b.block("hide", None), fade(0)])
 

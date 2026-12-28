@@ -41,9 +41,11 @@ FONT = THEME["font"]
 
 LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대", "창 최대")  # 창 최대: 1이면 전체 화면으로 연 창(617)
 VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
-        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창", "제목 누른 창", "제목 누른 시각")
-GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동")
-PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기", "창 최대화")
+        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창", "제목 누른 창", "제목 누른 시각",
+        "창 최대화 중", "창 애니 건너뛰기")  # 620: 최대화 중이면 닫기 애니 안 함, 아이콘 열기 애니가 이미 돌았으면 복원 애니 안 함
+GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동", "창 애니 사라짐")
+PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기", "창 최대화",
+                "창 최대화 애니", "창 최소화 애니", "창 복원 애니")  # 애니: 620이 opclAnim에서 받는다 (받는 곳 없으면 바로 지나감)
 VAR_TEMPLATE, LIST_TEMPLATE = "디버그 모드", "입력 버퍼"
 LAYER_TOP = 9
 OFFSTAGE = 1000  # 최소화: 창 원점을 무대 밖으로 옮긴다 (앱은 계속 돈다)
@@ -358,9 +360,15 @@ class Window:
                              [self.set_item("창 x", a, fx), self.set_item("창 y", a, fy), self.set_item("창 배율", a, str(fs))])
             start = [place, self.set_item("창 세대", a, b.calc(self.item("창 세대", a), "PLUS", 1)),
                      self.set_item("창 열림", a, 1), self.cast("창 보이기", wait=True), self.cast("앱 열기", a)]
-            restore = self.shift(a, -OFFSTAGE) + [self.set_item("창 열림", a, 1)]
+            # 최소화에서 되돌리기: 아이콘·런처에서 창 자리로 커지는 애니(620)가 끝난 뒤 창을 무대로, 그다음 애니를 지운다.
+            # 독 아이콘 열기 애니(609)가 이미 돌았으면(`창 애니 건너뛰기` 1) 건너뛴다.
+            skip = lambda: b.state("창 애니 건너뛰기", 1)  # noqa: E731
+            restore = ([b.guard(b.state("창 애니 건너뛰기", 0), self.cast("창 복원 애니", a, wait=True))]
+                       + self.shift(a, -OFFSTAGE) + [self.set_item("창 열림", a, 1),
+                                                     b.choose(skip(), [], [self.cast("창 애니 사라짐")])])
             open_body = [b.guard(self.state_is(a, 0), *start), b.guard(self.state_is(a, 2), *restore)]
-            threads.append([self.on("창 열기", a)] + lock_on() + open_body + raise_() + lock_off())
+            threads.append([self.on("창 열기", a)] + lock_on() + open_body + raise_()
+                           + [b.set("창 애니 건너뛰기", 0)] + lock_off())
             # 앞으로 (열린 창만)
             threads.append([self.on("창 앞으로", a)] + lock_on() +
                            [b.guard(b.both(self.state_is(a, 1), b.compare(b.get("활성 창"), "NOT_EQUAL", a)), *raise_())]
@@ -376,11 +384,15 @@ class Window:
             # 앱의 상태는 전역 변수·리스트에 있어 그대로 남는다(셸 출력·음악 위치 등, Tess 확인). 모바일(창 모드 1)에서는 안 함.
             threads.append([self.on("창 최대화", a),
                             b.guard(b.both(self.state_is(a, 1), b.state("창 모드", 0)),
+                                    # 620: 지금 창 자리에서 새 자리로 커지거나 줄어드는 애니 → 닫기(닫기 애니 없이)·다시 열기
+                                    b.set("창 최대화 중", 1), self.cast("창 최대화 애니", a, wait=True),
                                     self.set_item("창 최대", a, b.calc(b.number(1), "MINUS", self.item("창 최대", a))),
-                                    self.cast("창 닫기", a, wait=True), self.cast("창 열기", a, wait=True))])
+                                    self.cast("창 닫기", a, wait=True), self.cast("창 열기", a, wait=True),
+                                    b.set("창 최대화 중", 0), self.cast("창 애니 사라짐"))])
             # 최소화: 무대 밖으로 (앱은 계속 돈다)
             threads.append([self.on("창 최소화", a)] + lock_on() +
-                           [b.guard(self.state_is(a, 1), *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
+                           [b.guard(self.state_is(a, 1), self.cast("창 최소화 애니", a),  # 620: 독 아이콘·런처로 줄어듦
+                                    *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
                             b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
         return threads
 
