@@ -10,7 +10,7 @@ HGAI는 장면 6개(hgai1 경고 → hgai2 소개 → hgai3 메뉴 → hgai4 대
   `HGAI 쪽 바뀜`(기다림), `HGAI 쪽 N`. `앱 닫기 5` → `HGAI 쪽 = 0`, 대화 리스트 숨김.
 - HGAI 안 `장면 시작(hgaiM)` → (`HGAI 쪽`이 자기 쪽일 때만) `HGAI 쪽 대상 = M` + `HGAI 쪽 이동`. 뒤로(장면 시작 more) → `창 닫기 5` + `창 열기 6`.
 - 대화 쪽을 떠나면 `HGAI 대화` 리스트를 숨긴다.
-- 설정 창의 HGAI 아이콘 애니메이션 끝 `장면 시작(hgai1)` → 숨기기 + `창 열기 5`.
+- (예전) 설정 창의 HGAI 아이콘 → 619가 예전 런처 화면을 지워 없음. 런처가 `창 열기 5`.
 
 알려진 한계: 대화 쪽의 `묻고 기다리기`는 엔트리에서 취소할 블록이 없다. 대답 전에 창을 닫거나 쪽을 옮기면 질문 창이
 남고, 대답은 반복 조건(세대)에 걸려 처리되지 않고 버려진다. 런타임에서 확인할 것.
@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _window import (FLOAT, VAR_TEMPLATE, Frame, Window, entity_size, replace_block)  # noqa: E402
+from _window import (FLOAT, VAR_TEMPLATE, Frame, Window, entity_size)  # noqa: E402
 
 ID = "v047-window-hgai"
 ISSUE = 0
@@ -31,7 +31,6 @@ WINDOWED = {1, 2, 3, 4, 5, 6, 7}
 PAGES = ["hgai1", "hgai2", "hgai3", "hgai4", "hgai5", "hgai6"]
 COUNTS = [2, 1, 8, 4, 6, 4]
 SERVICE = ("MusicService", "MusicSpectrumDriver")
-SETTINGS_OPEN = "fzjys15t"  # 설정 opclAnim4: start_scene(hgai1)
 CHAT_LIST = "HGAI 대화"
 
 
@@ -55,7 +54,7 @@ def apply(ctx):
 
     def scene_repl(src):
         repl = {scene_ids[s]: goto(src, n) for n, s in enumerate(PAGES, 1)}
-        repl[scene_ids["more"]] = lambda: [w.cast("창 닫기", APP), w.cast("창 열기", 6)]
+        repl[scene_ids["more"]] = lambda: [w.cast("창 닫기", APP)]  # 뒤로: 예전엔 예전 런처 화면(설정 창)을 열었다(619가 지움)
         return repl
 
     fx, fy, k = FLOAT[APP]
@@ -118,9 +117,7 @@ def apply(ctx):
     init[0].extend(w.open_pending(APP))
     ctx.touch(manager, "append", init[0][0]["id"], "시작 창 5 열기")
 
-    replace_block(ctx, ctx.object("home", "설정 opclAnim4"), SETTINGS_OPEN, "start_scene",
-                  [b.block("hide", None), w.cast("창 열기", APP)], "start_scene(hgai1) -> 창 열기 5",
-                  check=lambda blk, l, i: blk["params"][0] == scene_ids["hgai1"])
+    # 예전 런처 화면의 HGAI 아이콘(설정 opclAnim4 → hgai1)은 619가 지웠다. 런처(614)가 창 열기 5를 보낸다.
 
     gone = {scene_ids[s] for s in PAGES + ["more", "powermenu", "music", "shell", "call", "mesg"]}
     for s in ctx.scripts:

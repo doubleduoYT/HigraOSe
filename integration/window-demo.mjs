@@ -186,6 +186,10 @@ try {
     await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
     log("press", name);
   }
+  // 런처(사분원 메뉴)로 앱 열기. 예전 런처 화면(설정 창의 음악·HGAI 아이콘)은 619가 지웠다
+  async function viaLauncher(label) {
+    await press("런처 버튼"); await page.waitForTimeout(1300); await press(`런처 ${label}`);
+  }
   async function waitOpen(a, v = 1, t = 10_000) {
     const start = Date.now();
     while (Date.now() - start < t) { if (String(await item("창 열림", a)) === String(v)) return true; await page.waitForTimeout(100); }
@@ -212,6 +216,17 @@ try {
     await page.evaluate((id) => { Entry.scene.selectScene(Entry.scene.getSceneById(id)); Entry.engine.fireEvent("when_scene_start"); }, sceneId("home"));
   }
   await page.waitForTimeout(2500); await snap("home");
+  // 홈 위젯 (619): 시계·날짜·날씨. Tess는 외부 요청을 막아 날씨는 "날씨 정보 없음"이어야 한다(가짜 값을 보이지 않음)
+  if (obj("위젯 시각")) {
+    const wt = (n) => page.evaluate((id) => { const e = Entry.container.getObject(id).entity; return [e.getVisible(), e.getText()]; }, obj(n));
+    await page.waitForTimeout(1500);
+    const [v1, t1] = await wt("위젯 시각"), [, t2] = await wt("위젯 날짜"), [, t3] = await wt("위젯 날씨"), [, t4] = await wt("위젯 기온");
+    log("위젯", t1, "|", t2, "|", t3, "|", t4);
+    if (!v1 || !/^오[전후] \d{1,2}:\d{2}$/.test(t1)) fail(`위젯 시각 ${v1} "${t1}"`);
+    if (!/^\d{1,2}월 \d{1,2}일 [일월화수목금토]요일$/.test(t2)) fail(`위젯 날짜 "${t2}"`);
+    if (t3 !== "날씨 정보 없음" && !/^서울 · /.test(t3)) fail(`위젯 날씨 "${t3}"`);
+    await snap("home-widgets");
+  }
   { const box = await canvas.boundingBox(); if (!box || Math.round(box.width) !== 960) fail(`무대 너비 ${box?.width} (기대 960: 디버그 창 등으로 줄어듦)`); }
 
   // 셸 창
@@ -257,15 +272,26 @@ try {
   await press("창 닫기 3"); await waitOpen(3, 0); await page.waitForTimeout(1200); await snap("phone-closed");
   // 설정 → 음악
   await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(2200); await snap("settings-open"); await checkBounds(6, "settings-open");
-  await press("설정 musicIcon").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open"); await checkBounds(2, "music-open");
+  if (obj("설정 위젯 스위치")) {  // 설정의 홈 위젯 켜기/끄기 (619)
+    const shown = () => page.evaluate((id) => Entry.container.getObject(id).entity.getVisible(), obj("위젯 시계 카드"));
+    await press("설정 위젯 스위치"); await page.waitForTimeout(600);
+    const off = [await value("위젯 켜짐"), await shown(), await page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj("설정 위젯 스위치")),
+      await page.evaluate((id) => Entry.container.getObject(id).entity.getBGColour(), obj("설정 위젯 스위치"))];
+    await snap("settings-widgets-off");
+    await press("설정 위젯 스위치"); await page.waitForTimeout(600);
+    const on = [await value("위젯 켜짐"), await shown()];
+    log("위젯 스위치", JSON.stringify(off), JSON.stringify(on));
+    if (off[0] !== "0" || off[1] || off[2] !== "○ 꺼짐" || String(off[3]).toLowerCase() !== "#5a6b86" || on[0] !== "1" || !on[1]) fail(`위젯 스위치 ${off} ${on}`);
+  }
+  await viaLauncher("음악").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open"); await checkBounds(2, "music-open");
   { // 음악 창 일시정지 단추 가운데(투명한 막대 사이) 누르기 (617)
     const before = await value("음악 상태"); await press("음악 startStop"); await page.waitForTimeout(700); const mid = await value("음악 상태");
     await press("음악 startStop"); await page.waitForTimeout(700); const after = await value("음악 상태");
     log("음악 창 단추", before, "→", mid, "→", after);
     if (obj("창 복귀 1") && (mid === before || after !== before)) fail(`음악 창 단추 가운데 누르기 ${before} → ${mid} → ${after}`); }
-  // 음악 창 닫고(닫기 애니메이션), 설정 → HGAI
+  // 음악 창 닫고(닫기 애니메이션), 런처 → HGAI
   await press("창 닫기 2"); await waitOpen(2, 0); await page.waitForTimeout(150); await snap("music-closing"); await page.waitForTimeout(1000);
-  await press("설정 HGAIIcon").catch((e) => fail(e.message)); await waitOpen(5); await page.waitForTimeout(2000); await snap("hgai-warning");
+  await viaLauncher("HGAI").catch((e) => fail(e.message)); await waitOpen(5); await page.waitForTimeout(2000); await snap("hgai-warning");
   { const [x, y] = await where("HGAI Warning"); const [px, py] = await toPage(x, y); await page.mouse.move(px, py, { steps: 6 }); await page.mouse.down(); await page.waitForTimeout(250); await page.mouse.up(); }
   await page.waitForTimeout(4000); await snap("hgai-intro");
   await page.waitForTimeout(6000); await snap("hgai-menu"); await checkBounds(5, "hgai-menu");
@@ -340,8 +366,7 @@ try {
   if (obj("계산기 화면")) {
     const text = (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj(n));
     const launch = async (label, a) => {
-      await press("런처 버튼"); await page.waitForTimeout(1300); await press(`런처 ${label}`);
-      await waitOpen(a); await page.waitForTimeout(1500);
+      await viaLauncher(label); await waitOpen(a); await page.waitForTimeout(1500);
     };
     // 계산기: 12 + 7 × 2 = 38 (누른 차례대로), 0.1 + 0.2 = 0.3, 1 ÷ 0 = 오류, ← 지우기
     await launch("계산기", 8); await checkBounds(8, "calc-open");

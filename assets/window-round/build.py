@@ -43,14 +43,6 @@ def frame_image(theme: dict, app: str) -> Image.Image:
     return image
 
 
-def sheet_image(theme: dict) -> Image.Image:
-    """설정 앱 아래 판(longDock) 대신 쓸 짧은 판: 원래 그림처럼 둥근 사각형 한 장, 창 안에 들어가는 높이 (615)."""
-    sh = theme["window"]["rounded"]["settings_sheet"]
-    image = Image.new("RGBA", (sh["width"], sh["height"]))
-    ImageDraw.Draw(image).rounded_rectangle((0, 0, sh["width"] - 1, sh["height"] - 1), sh["radius"], fill=sh["color"])
-    return image
-
-
 def launcher_images(theme: dict):
     """사분원 런처(614): 왼쪽 아래 모서리가 중심인 사분원 판과 둥근 단추 바탕."""
     L = theme["launcher"]
@@ -82,6 +74,16 @@ def system_images(theme: dict):
     circle = Image.new("RGBA", (d, d))
     ImageDraw.Draw(circle).ellipse((0, 0, d - 1, d - 1), fill=dot["color"])
     yield "dock_dot", circle
+
+
+def widget_images(theme: dict):
+    """홈 위젯 카드 (619): 시계·날씨. theme `widgets`의 크기·모서리·색."""
+    wd = theme["widgets"]
+    for name in ("clock", "weather"):
+        _, _, w, h = wd[name]
+        im = Image.new("RGBA", (w * PX, h * PX))
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, w * PX - 1, h * PX - 1), wd["radius"] * PX, fill=wd["color"])
+        yield "widget_" + name, im
 
 
 def app_icons(theme: dict):
@@ -120,10 +122,10 @@ def outputs(theme: dict):
     for app in theme["window"]["rounded"]["apps"]:  # 같은 크기의 창은 그림 한 장 (manifest filename이 겹치면 안 됨)
         images.setdefault(frame_name(theme, str(app)), lambda app=app: frame_image(theme, str(app)))
     images = list(images.items())
-    images.append(("settings_sheet", lambda: sheet_image(theme)))
     images += [(name, lambda image=image: image) for name, image in launcher_images(theme)]
     images += [(name, lambda image=image: image) for name, image in system_images(theme)]
     images += [(name, lambda image=image: image) for name, image in app_icons(theme)]
+    images += [(name, lambda image=image: image) for name, image in widget_images(theme)]
     for name, draw in images:
         encoded = io.BytesIO()
         draw().save(encoded, format="PNG", compress_level=9)

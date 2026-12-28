@@ -86,13 +86,7 @@
       "radius": 8,
       "border": "#33496b",
       "button_inset": 9,
-      "content_inset": 3,
-      "settings_sheet": {
-        "color": "#7b9adee5",
-        "radius": 80,
-        "width": 960,
-        "height": 606
-      }
+      "content_inset": 3
     }
   },
   "animation": {
@@ -210,5 +204,39 @@
     "dim": "#9fb0cc",
     "icon_fg": "#ffffff",
     "icon_accent": "#ffb454"
+  },
+  "widgets": {
+    "clock": [
+      150,
+      88,
+      150,
+      62
+    ],
+    "weather": [
+      150,
+      34,
+      150,
+      40
+    ],
+    "radius": 12,
+    "color": "#1b2433b3",
+    "time_font": 24,
+    "date_font": 10,
+    "weather_font": 11,
+    "refresh": 600,
+    "city": "Seoul",
+    "city_label": "서울",
+    "switch_on": "#3fae6a",
+    "switch_off": "#5a6b86",
+    "switch": [
+      30,
+      20,
+      90,
+      28
+    ],
+    "switch_label": [
+      -110,
+      20
+    ]
   }
 }

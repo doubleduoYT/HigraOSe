@@ -63,10 +63,10 @@ def ring_positions() -> dict:
 # (앱 번호, 이름, 아이콘 모양을 복제할 오브젝트, 여는 방법)
 APPS = [
     (1, "셸", "shellIcon", ("shell", "openShell")),
-    (2, "음악", "설정 musicIcon", None),
+    (2, "음악", "아이콘 원본 음악", None),   # 619가 남긴 숨은 원본 (예전 런처 화면 아이콘)
     (3, "전화", "callIcon", ("call", "openCall")),
     (4, "문자", "mesgIcon", ("mesg", "openMesg")),
-    (5, "HGAI", "설정 HGAIIcon", None),
+    (5, "HGAI", "아이콘 원본 HGAI", None),
     (6, "설정", "moreIcon", ("0", "창 열기 애니 6")),
     (7, "전원", "powerIcon", ("0", "창 열기 애니 7")),
     (8, "계산기", "계산기 아이콘", None),  # 8–10: 618이 만든 숨은 아이콘

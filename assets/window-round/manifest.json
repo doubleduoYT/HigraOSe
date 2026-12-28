@@ -32,14 +32,6 @@
       "width": 536,
       "height": 345
     },
-    "settings_sheet": {
-      "source": "settings_sheet.png",
-      "filename": "6dc91c96b9c1a5f39a566afc068dca3b",
-      "sha256": "6dc91c96b9c1a5f39a566afc068dca3bfa28e0623c05023d0422a34866eb6dd2",
-      "bytes": 3719,
-      "width": 960,
-      "height": 606
-    },
     "launcher_disc": {
       "source": "launcher_disc.png",
       "filename": "b263a85389979c0595df1d27d37cc2d1",
@@ -103,6 +95,22 @@
       "bytes": 266,
       "width": 64,
       "height": 64
+    },
+    "widget_clock": {
+      "source": "widget_clock.png",
+      "filename": "db32032ce3efae334c5ea3674fde5db9",
+      "sha256": "db32032ce3efae334c5ea3674fde5db985116edf1cf4e159d22542458c316a5e",
+      "bytes": 565,
+      "width": 300,
+      "height": 124
+    },
+    "widget_weather": {
+      "source": "widget_weather.png",
+      "filename": "e0653c6949512fb40894cd4ea97083c9",
+      "sha256": "e0653c6949512fb40894cd4ea97083c94c173e196d139ee2b3f743e0ae145421",
+      "bytes": 458,
+      "width": 300,
+      "height": 80
     }
   }
 }

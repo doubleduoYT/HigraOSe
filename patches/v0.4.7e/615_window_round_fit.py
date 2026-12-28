@@ -10,14 +10,14 @@ window-demo 창 경계 검사(그림의 불투명한 부분 기준)에서 창 �
 - 설정 longDock(아래에서 올라오는 판, 둥근 사각형 한 장): 창 아래로 84 넘쳤다. 같은 색·모서리의 짧은 그림
   (assets/window-round settings_sheet, build.py가 theme 값으로 그림)으로 바꾸고, 위 끝은 그대로 둔 채 멈추는
   y(−70)와 시작·닫힐 때 y(−230)를 새 높이에 맞춘다. 판 위의 아이콘 위치는 그대로.
+2026-12-28: 설정 bg3·longDock은 예전 런처 화면이라 619가 지웠다 → 지금은 전원 bg2·HGAI Background만 맞춘다.
 """
-import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _window import FLOAT, ROUND_MANIFEST, THEME  # noqa: E402
+from _window import FLOAT, THEME  # noqa: E402
 
 ID = "v047-window-round-fit"
 ISSUE = 0
@@ -26,9 +26,6 @@ TITLE = "창 UI: 부품을 둥근 창 안에"
 
 RND = THEME["window"]["rounded"]
 INSET = RND["content_inset"]
-SHEET = RND["settings_sheet"]
-SHEET_STOP, SHEET_START = -70, -230   # longDock 원래 멈춤·시작 y (창 배율 단위)
-SHEET_BOTTOM_GAP = 3                  # 판 아래 끝과 본문 아래 끝 사이
 
 
 def fit_scale(app: int, width: float, height: float) -> float:
@@ -36,24 +33,6 @@ def fit_scale(app: int, width: float, height: float) -> float:
     k = FLOAT[app][2]
     w, h = 2 * (240 * k + 2) - 2 * INSET, 2 * (135 * k + 2) - 2 * INSET
     return min(w / width, h / height)
-
-
-def _num(block) -> float | None:
-    if isinstance(block, dict) and block.get("type") in ("number", "text"):
-        try:
-            return float(block["params"][0])
-        except (TypeError, ValueError):
-            return None
-    return None
-
-
-def _set_num(block, value: float) -> None:
-    block["params"][0] = f"{round(value, 3):g}"
-
-
-def _numbers(ctx, script, old: float) -> list[dict]:
-    from ent_patch import iter_blocks
-    return [blk for th in script.threads for blk, _, _ in iter_blocks(th) if _num(blk) == old]
 
 
 def apply(ctx):
@@ -66,46 +45,4 @@ def apply(ctx):
         e.update(scaleX=k, scaleY=k)
         ctx.touch(s, "entity", s.owner["id"], f"배율 {k:.4f} (창 안 {INSET})")
 
-    # 설정 bg3: 열 때 커지는 목표 크기 400 → 창 안에 맞는 값
-    s = ctx.object("home", "설정 bg3")
-    e = s.owner["entity"]
-    ctx.expect((e["width"], e["height"]) == (640, 360), "설정 bg3: 그림 크기가 예상과 다름")
-    k6 = FLOAT[6][2]
-    target = fit_scale(6, 640, 360) * (640 + 360) / 2 / k6
-    found = _numbers(ctx, s, 400)
-    ctx.expect(len(found) == 1, f"설정 bg3: 목표 크기 400이 {len(found)}개")
-    _set_num(found[0], int(target))  # 내림: 넘치지 않게
-    e.update(scaleX=int(target) * k6 * 2 / 1000, scaleY=int(target) * k6 * 2 / 1000)
-    ctx.touch(s, "script", s.owner["id"], f"목표 크기 400 → {int(target)}")
-
-    # 설정 longDock: 짧은 그림으로 바꾸고 멈춤·시작 y를 맞춘다
-    s = ctx.object("home", "설정 longDock")
-    obj, e = s.owner, s.owner["entity"]
-    ctx.expect((e["width"], e["height"]) == (960, 920), "설정 longDock: 그림 크기가 예상과 다름")
-    unit = e["scaleY"] / k6                      # 창 배율 1일 때 그림 1픽셀의 무대 크기
-    top = SHEET_STOP + e["height"] / 2 * unit    # 판 위 끝 (창 가운데 기준, 창 배율 단위)
-    half = SHEET["height"] / 2 * unit
-    stop = top - half
-    bottom_limit = -(135 + 2 / k6) + SHEET_BOTTOM_GAP
-    ctx.expect(stop - half >= bottom_limit - 0.01, f"settings_sheet 높이 {SHEET['height']}가 창보다 김")
-    ctx.expect(SHEET["width"] == e["width"], "settings_sheet 너비는 원래 그림과 같아야 함")
-    stop_n, start_n = round(stop, 1), round(stop + SHEET_START - SHEET_STOP, 1)
-    stops, starts = _numbers(ctx, s, SHEET_STOP), _numbers(ctx, s, SHEET_START)
-    ctx.expect(len(stops) == 2 and len(starts) == 2, f"longDock 숫자 개수 다름: {len(stops)}, {len(starts)}")
-    for blk in stops:
-        _set_num(blk, stop_n)
-    for blk in starts:
-        _set_num(blk, start_n)
-    spec = json.loads(ROUND_MANIFEST.read_text(encoding="utf-8"))["pictures"]["settings_sheet"]
-    import copy
-    from ent_patch import picture_paths
-    source = next(p for p in obj["sprite"]["pictures"] if p["id"] == obj.get("selectedPictureId"))
-    pic = copy.deepcopy(source)
-    pic.update(id=ctx.new_id(), name="settings_sheet", filename=spec["filename"],
-               fileurl=picture_paths(spec["filename"])[0], imageType="png")
-    pic["dimension"].update(width=spec["width"], height=spec["height"])
-    obj["sprite"]["pictures"] = [pic]
-    obj["selectedPictureId"] = pic["id"]
-    e.update(width=spec["width"], height=spec["height"], regX=spec["width"] / 2, regY=spec["height"] / 2,
-             y=FLOAT[6][1] + stop_n * k6)
-    ctx.touch(s, "script", obj["id"], f"그림 settings_sheet {spec['width']}×{spec['height']}, 멈춤 y {stop_n}, 시작 {start_n}")
+    # 설정 bg3·longDock(예전 런처 화면)은 619가 지웠다 (2026-12-28). 그 맞춤은 뺐다.

@@ -73,6 +73,19 @@ class ThemeTest(unittest.TestCase):
         self.assertLessEqual(to["x"] + to["width"] / 2, STAGE_W)
         self.assertLessEqual(to["y"] + to["height"] / 2, STAGE_H)
 
+    def test_widgets_on_stage_clear_of_dock_and_tray(self):
+        wd, tr = self.theme["widgets"], self.theme["tray"]
+        dock_top = self.theme["dock"]["y"] + DOCK_IMAGE_H * self.theme["dock"]["scale"] / 2
+        tray_top = tr["y"] + tr["height"] / 2
+        for name in ("clock", "weather"):
+            x, y, w, h = wd[name]
+            with self.subTest(widget=name):
+                self.assertLessEqual(abs(x) + w / 2, STAGE_W)
+                self.assertLessEqual(y + h / 2, STAGE_H)
+                self.assertGreater(y - h / 2, max(dock_top, tray_top), "위젯이 독·트레이에 닿음")
+        (_, cy, _, ch), (_, wy, _, wh) = wd["clock"], wd["weather"]
+        self.assertGreaterEqual(cy - ch / 2, wy + wh / 2, "위젯 카드끼리 겹침")
+
     def test_colors_are_hex(self):
         colors = {**self.theme["window"]["colors"], **self.theme["launcher"]["colors"]}
         for name, value in colors.items():
