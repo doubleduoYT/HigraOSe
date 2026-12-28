@@ -1,0 +1,44 @@
+{
+  "_note": "창 UI 디자인 값 (docs/THEME.md). 리모델링 때 이 파일만 바꾸면 된다. 단위: 엔트리 무대 좌표(480×270, 가운데 0,0).",
+  "font": "NanumSquareRound",
+  "window": {
+    "float": {
+      "1": [0, 11, 0.76],
+      "2": [-55, 24, 0.66],
+      "3": [55, 24, 0.66],
+      "4": [30, 20, 0.66],
+      "5": [0, 11, 0.76],
+      "6": [-35, 20, 0.66],
+      "7": [0, 35, 0.5]
+    },
+    "title_h": 20,
+    "title_font_size": 14,
+    "button_w": 20,
+    "min_offset": 32,
+    "close_offset": 10,
+    "fullscreen_close": [228, 123],
+    "colors": {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e5484d", "min": "#5a6b86"}
+  },
+  "animation": {"open_steps": 18, "close_steps": 16, "out_steps": 5, "ease": 4, "open_fade": 40},
+  "dock": {"scale": 0.42, "y": -113},
+  "launcher": {
+    "button": [-222, -113, 24],
+    "button_text": "≡",
+    "button_font_size": 16,
+    "panel_left": -236,
+    "panel_bottom": -96,
+    "cols": 4,
+    "cell_w": 46,
+    "cell_h": 50,
+    "header_h": 20,
+    "header_font_size": 12,
+    "label_font_size": 9,
+    "pad": 4,
+    "icon": 30,
+    "open_steps": 8,
+    "close_steps": 6,
+    "rise": 12,
+    "colors": {"panel": "#1b2433", "header": "#203454", "button": "#203454", "text": "#ffffff"}
+  },
+  "shell": {"max_lines": 18}
+}

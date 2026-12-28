@@ -16,19 +16,20 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _window import VAR_TEMPLATE, Window  # noqa: E402
+from _window import FONT, THEME, VAR_TEMPLATE, Window  # noqa: E402
 
 ID = "v047-window-launcher"
 ISSUE = 0
 NATIVE_NAMES = True
 TITLE = "창 UI: 왼쪽 아래 런처"
 
-BUTTON = (-222, -113, 24)              # x, y, 한 변
-PANEL_LEFT, PANEL_BOTTOM = -236, -96
-COLS, CELL_W, CELL_H, HEADER_H, PAD = 4, 46, 50, 20, 4
-ICON = 30                              # 아이콘 한 변
-COLORS = {"panel": "#1b2433", "header": "#203454", "button": "#203454", "text": "#ffffff"}
-OPEN_STEPS, CLOSE_STEPS, RISE = 8, 6, 12
+L = THEME["launcher"]  # theme.json
+BUTTON = tuple(L["button"])            # x, y, 한 변
+PANEL_LEFT, PANEL_BOTTOM = L["panel_left"], L["panel_bottom"]
+COLS, CELL_W, CELL_H, HEADER_H, PAD = L["cols"], L["cell_w"], L["cell_h"], L["header_h"], L["pad"]
+ICON = L["icon"]                       # 아이콘 한 변
+COLORS = L["colors"]
+OPEN_STEPS, CLOSE_STEPS, RISE = L["open_steps"], L["close_steps"], L["rise"]
 TEMPLATE = ("home", "창 제목 1")      # 배경색 글상자 (602가 만든 창 틀)
 
 # (앱 번호, 이름, 아이콘 모양을 복제할 오브젝트, 여는 방법)
@@ -55,13 +56,13 @@ def apply(ctx):
     cast_wait = lambda name: b.block("message_cast_wait", mid(name), None)  # noqa: E731
     num = b.number
 
-    def textbox(name, x, y, width, height, text, bg, size):
-        sc = ctx.clone_object(*TEMPLATE, "home", name)
+    def textbox(name, x, y, width, height, text, bg, size, before=None):
+        sc = ctx.clone_object(*TEMPLATE, "home", name, before=before)
         obj = sc.owner
         ctx.expect(obj["objectType"] == "textBox", "런처 템플릿이 글상자가 아님")
         obj["entity"].update(x=x, y=y, width=width, height=height, text=text, visible=False, bgColor=bg,
                              colour=COLORS["text"], lineBreak=True, fontSize=size,
-                             font=f"bold {size}px NanumSquareRound", scaleX=1, scaleY=1)
+                             font=f"bold {size}px {FONT}", scaleX=1, scaleY=1)
         obj["text"] = text
         obj["sprite"]["sounds"] = []
         return sc
@@ -73,10 +74,10 @@ def apply(ctx):
     top = PANEL_BOTTOM + height
     parts = []  # (script, x, y, 맨 앞 순서)
     bg = textbox("런처 패널", PANEL_LEFT + width / 2, PANEL_BOTTOM + height / 2, width, height, " ",
-                 COLORS["panel"], 10)
+                 COLORS["panel"], 10)  # 글 없음: 글꼴 크기는 상관없음
     parts.append((bg, PANEL_LEFT + width / 2, PANEL_BOTTOM + height / 2, 0))
     head_y = top - PAD - HEADER_H / 2
-    head = textbox("런처 제목", PANEL_LEFT + width / 2, head_y, width - 2 * PAD, HEADER_H, "앱", COLORS["header"], 12)
+    head = textbox("런처 제목", PANEL_LEFT + width / 2, head_y, width - 2 * PAD, HEADER_H, "앱", COLORS["header"], L["header_font_size"])
     parts.append((head, PANEL_LEFT + width / 2, head_y, 1))
 
     def close_seq():
@@ -93,7 +94,7 @@ def apply(ctx):
                                 visible=False)
         icon.owner["sprite"]["sounds"] = []
         parts.append((icon, cx, cy + 7, 1))
-        name = textbox(f"런처 {label} 이름", cx, cy - 17, CELL_W - 2, 12, label, "transparent", 9)
+        name = textbox(f"런처 {label} 이름", cx, cy - 17, CELL_W - 2, 12, label, "transparent", L["label_font_size"])
         parts.append((name, cx, cy - 17, 1))
         opening = [b.set("lastApp", how[0]), b.block("message_cast", mid(how[1]), None)] if how \
             else [w.cast("창 열기", app)]
@@ -127,7 +128,9 @@ def apply(ctx):
 
     # ---- 버튼 ----
     bx, by, bs = BUTTON
-    btn = textbox("런처 버튼", bx, by, bs, bs, "≡", COLORS["button"], 16)
+    # 그리기 순서: 독 바로 앞. 순서를 안 주면 장면 맨 뒤(배경 뒤)에 들어가 첫 창이 열리기 전까지 안 보였다
+    # (window_compare로 찾음, 2026-12-28).
+    btn = textbox("런처 버튼", bx, by, bs, bs, L["button_text"], COLORS["button"], L["button_font_size"], before="dock")
     btn.owner["entity"]["visible"] = True
     toggle = [b.guard(b.state("런처 움직임", 0),
                       b.set("런처 움직임", 1),

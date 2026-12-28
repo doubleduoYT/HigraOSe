@@ -1,0 +1,86 @@
+"""창 UI 디자인 값(patches/v0.4.7e/theme.json)과 화면 비교 도구 시험. 프로젝트 데이터 없음."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "patches"))
+sys.path.insert(0, str(ROOT / "integration"))
+import _window as W  # noqa: E402
+
+STAGE_W, STAGE_H = 240, 135   # 무대 반 너비·반 높이. 경계 비교는 1 단위(1픽셀 미만) 허용
+DOCK_IMAGE_H = 86             # 613 이전 독 높이 (414×86)
+
+
+class ThemeTest(unittest.TestCase):
+    def setUp(self):
+        self.theme = W.load_theme()
+
+    def test_module_uses_theme(self):
+        self.assertEqual(W.TITLE_H, self.theme["window"]["title_h"])
+        self.assertEqual(W.COLORS, self.theme["window"]["colors"])
+        self.assertEqual(set(W.FLOAT), set(W.APPS))
+
+    def test_floating_windows_fit_between_top_and_dock(self):
+        dock_top = self.theme["dock"]["y"] + DOCK_IMAGE_H * self.theme["dock"]["scale"] / 2
+        for app, (fx, fy, k) in W.FLOAT.items():
+            hw, hh = 240 * k + 2, 135 * k + 2
+            with self.subTest(app=W.APPS[app]):
+                self.assertLessEqual(fy + hh + W.TITLE_H, STAGE_H + 1, "제목 표시줄이 무대 위로 나감")
+                self.assertGreaterEqual(fy - hh, dock_top - 1, "창 아래가 독에 가림")
+                self.assertLessEqual(abs(fx) + hw, STAGE_W + 1, "창이 무대 옆으로 나감")
+
+    def test_launcher_panel_on_stage_and_above_dock(self):
+        L = self.theme["launcher"]
+        rows = -(-len(W.APPS) // L["cols"])
+        width = L["cols"] * L["cell_w"] + 2 * L["pad"]
+        height = L["header_h"] + rows * L["cell_h"] + 2 * L["pad"]
+        dock_top = self.theme["dock"]["y"] + DOCK_IMAGE_H * self.theme["dock"]["scale"] / 2
+        self.assertGreaterEqual(L["panel_left"], -STAGE_W)
+        self.assertLessEqual(L["panel_left"] + width, STAGE_W)
+        self.assertLessEqual(L["panel_bottom"] + height, STAGE_H)
+        self.assertGreaterEqual(L["panel_bottom"], dock_top - 1.5)  # 지금 1.06 단위(약 2픽셀) 겹침: 패널이 앞이라 안 보임
+
+    def test_colors_are_hex(self):
+        colors = {**self.theme["window"]["colors"], **self.theme["launcher"]["colors"]}
+        for name, value in colors.items():
+            with self.subTest(name=name):
+                self.assertRegex(value, r"^#[0-9a-fA-F]{6}$")
+
+    def test_missing_key_is_rejected(self):
+        bad = json.loads(W.THEME_PATH.read_text(encoding="utf-8"))
+        del bad["window"]["title_h"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "theme.json"
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                W.load_theme(path)
+
+
+class CompareTest(unittest.TestCase):
+    def test_threshold(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow 없음")
+        import window_compare as wc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base, same, moved = (Path(tmp) / n for n in ("base", "same", "moved"))
+            for d in (base, same, moved):
+                d.mkdir()
+            img = Image.new("RGB", (960, 640), (20, 30, 40))
+            img.save(base / "01-a.png")
+            img.save(same / "01-a.png")
+            changed = img.copy()
+            changed.paste((255, 255, 255), (100, 100, 400, 300))  # 무대의 약 11%
+            changed.save(moved / "01-a.png")
+            self.assertEqual(wc.main([str(base), str(same), "--json"]), 0)
+            self.assertEqual(wc.main([str(base), str(moved), "--json"]), 1)
+            self.assertEqual(wc.main([str(base), str(moved), "--json", "--threshold", "20"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

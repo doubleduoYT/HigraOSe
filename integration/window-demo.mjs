@@ -1,7 +1,7 @@
 // 창 UI 시연: 고정한 Tess 플레이어(EntryJS 4.0.22)로 후보를 실행하고 화면을 녹화한다.
 // usage: node integration/window-demo.mjs TESS_DIR VENDOR_DIR UNPACKED_TREE OUT_DIR
 // PLAYWRIGHT 환경 변수로 playwright 모듈 경로를 바꿀 수 있다(기본: 미리 설치된 /opt/node-tools).
-import { existsSync, readFileSync, mkdirSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -31,21 +31,44 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 960, height: 640 },
   recordVideo: { dir: out, size: { width: 960, height: 640 } } });
 const page = await context.newPage();
-const errors = [];
+const errors = [];      // 작품 오류 (실패로 셈)
+let blocked = 0;        // 막은 외부 요청 때문의 "Failed to load resource" (실패 아님)
+const failures = [];    // 기대와 다른 단계
+const steps = [];       // 화면마다 상태 (report.json)
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
-page.on("console", (e) => { if (/error/i.test(e.type()) || /Runtime Error/i.test(e.text())) errors.push(e.text().slice(0, 200)); });
+page.on("console", (e) => {
+  const text = e.text();
+  if (/Failed to load resource/.test(text)) blocked++;
+  else if (/error/i.test(e.type()) || /Runtime Error/i.test(text)) errors.push(text.slice(0, 200));
+});
+const fail = (msg) => { failures.push(msg); log("FAIL", msg); };
 const origin = new URL(server.url).origin;
 await page.route("**/*", (route) => {
   const url = route.request().url();
+  // 엔트리 기본 소리(예: HGAI2의 bark.mp3)는 작품에 없고 엔트리 사이트가 bower_components/entry-js/ 아래로 준다.
+  // Tess는 이 경로를 안 주므로 설치된 @entrylabs/entry 패키지의 같은 파일로 돌려준다.
+  const builtin = new URL(url).pathname.match(/\/bower_components\/entry-js\/(images\/media\/[\w.-]+)$/);
+  if (url.startsWith(origin) && builtin) {
+    const file = path.join(tess, "node_modules/@entrylabs/entry", builtin[1]);
+    if (existsSync(file)) return route.fulfill({ path: file });
+  }
   if (url.startsWith(origin) && !new URL(url).pathname.startsWith("/api/")) return route.continue();
   const file = vendor(url);
   if (file) return route.fulfill({ path: file, contentType: file.endsWith(".css") ? "text/css" : "application/javascript" });
   if (/fonts\.(googleapis|gstatic)\.com/.test(url)) return route.continue();
+  // 막은 외부 글꼴 CSS(예: entry-cdn의 d2coding)는 빈 CSS로 답한다. 실패로 두면 플레이어가 가끔 "로딩 실패"로
+  // 디버그 창을 열어 무대가 작아지고 화면 비교가 전부 틀어진다(2026-12-28).
+  if (route.request().resourceType() === "stylesheet") return route.fulfill({ body: "", contentType: "text/css" });
   return route.abort();
 });
 
 let shot = 0;
-const snap = async (name) => page.screenshot({ path: path.join(out, `${String(++shot).padStart(2, "0")}-${name}.png`) });
+let stateOf = async () => ({});
+const snap = async (name) => {
+  const file = `${String(++shot).padStart(2, "0")}-${name}.png`;
+  await page.screenshot({ path: path.join(out, file) });
+  steps.push({ file, ...(await stateOf().catch(() => ({}))) });
+};
 try {
   await page.goto(server.url, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await page.waitForFunction(() => window.Entry?.scene?.selectedScene && document.querySelector("canvas"), null, { timeout: 60_000 });
@@ -57,6 +80,20 @@ try {
   const obj = (n) => project.objects.find((o) => o.scene === sceneId("home") && o.name === n)?.id;
   const listId = (n) => project.variables.find((v) => v.name === n).id;
   const item = (list, i) => page.evaluate(([id, i]) => Entry.variableContainer.getList(id).getArray()[i - 1]?.data, [listId(list), i]);
+  const varId = (n) => project.variables.find((v) => v.name === n && v.variableType !== "list")?.id;
+  const value = (n) => varId(n) ? page.evaluate((id) => String(Entry.variableContainer.getVariable(id).getValue()), varId(n)) : null;
+  stateOf = async () => ({
+    scene: await page.evaluate(() => Entry.scene.selectedScene.name),
+    windows: await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => String(x.data)), listId("창 열림")),
+    active: await value("활성 창"),
+    launcher: await value("런처 열림"),
+  });
+  // 기대 상태 확인: 창 열림 리스트(문자 7개, "*"는 아무 값)와 변수
+  async function expectState(label, windows, vars = {}) {
+    const st = await stateOf();
+    windows.forEach((w, i) => { if (w !== "*" && st.windows[i] !== w) fail(`${label}: 창 ${i + 1} = ${st.windows[i]} (기대 ${w})`); });
+    for (const [n, v] of Object.entries(vars)) { const got = await value(n); if (got !== String(v)) fail(`${label}: ${n} = ${got} (기대 ${v})`); }
+  }
   const canvas = page.locator("canvas").first();
   async function toPage(x, y) {
     const box = await canvas.boundingBox();
@@ -79,7 +116,7 @@ try {
   async function waitOpen(a, v = 1, t = 10_000) {
     const start = Date.now();
     while (Date.now() - start < t) { if (String(await item("창 열림", a)) === String(v)) return true; await page.waitForTimeout(100); }
-    log(`창 ${a} 상태가 ${v}이 안 됨 (지금 ${await item("창 열림", a)})`);
+    fail(`창 ${a} 상태가 ${v}이 안 됨 (지금 ${await item("창 열림", a)})`);
     return false;
   }
 
@@ -102,6 +139,7 @@ try {
     await page.evaluate((id) => { Entry.scene.selectScene(Entry.scene.getSceneById(id)); Entry.engine.fireEvent("when_scene_start"); }, sceneId("home"));
   }
   await page.waitForTimeout(2500); await snap("home");
+  { const box = await canvas.boundingBox(); if (!box || Math.round(box.width) !== 960) fail(`무대 너비 ${box?.width} (기대 960: 디버그 창 등으로 줄어듦)`); }
 
   // 셸 창
   await press("shellIcon"); await page.waitForTimeout(120); await snap("shell-opening"); await waitOpen(1); await page.waitForTimeout(1500); await snap("shell-open");
@@ -114,9 +152,9 @@ try {
 
   // 전화 창 (셸 위로)
   await press("callIcon"); await waitOpen(3); await page.waitForTimeout(1500); await snap("phone-open");
-  await press("전화 탭 키패드").catch((e) => log(e.message)); await page.waitForTimeout(800); await snap("phone-keypad");
+  await press("전화 탭 키패드").catch((e) => fail(e.message)); await page.waitForTimeout(800); await snap("phone-keypad");
   // 셸 창 본문을 눌러 앞으로
-  await press("창 본문 1", -150, 60).catch((e) => log(e.message)); await page.waitForTimeout(1500); await snap("shell-front");
+  await press("창 본문 1", -150, 60).catch((e) => fail(e.message)); await page.waitForTimeout(1500); await snap("shell-front");
   // 문자 창
   await press("mesgIcon"); await waitOpen(4); await page.waitForTimeout(1500); await snap("messages-open");
   // 최소화·닫기
@@ -124,37 +162,42 @@ try {
   await press("창 닫기 3"); await waitOpen(3, 0); await page.waitForTimeout(1200); await snap("phone-closed");
   // 설정 → 음악
   await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(2200); await snap("settings-open");
-  await press("설정 musicIcon").catch((e) => log(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open");
+  await press("설정 musicIcon").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open");
   // 음악 창 닫고(닫기 애니메이션), 설정 → HGAI
   await press("창 닫기 2"); await waitOpen(2, 0); await page.waitForTimeout(150); await snap("music-closing"); await page.waitForTimeout(1000);
-  await press("설정 HGAIIcon").catch((e) => log(e.message)); await waitOpen(5); await page.waitForTimeout(2000); await snap("hgai-warning");
+  await press("설정 HGAIIcon").catch((e) => fail(e.message)); await waitOpen(5); await page.waitForTimeout(2000); await snap("hgai-warning");
   { const [x, y] = await where("HGAI Warning"); const [px, py] = await toPage(x, y); await page.mouse.move(px, py, { steps: 6 }); await page.mouse.down(); await page.waitForTimeout(250); await page.mouse.up(); }
   await page.waitForTimeout(4000); await snap("hgai-intro");
   await page.waitForTimeout(6000); await snap("hgai-menu");
   // 전원
   await press("powerIcon"); await waitOpen(7); await page.waitForTimeout(1500); await snap("power-open");
   // 모두 닫기 (닫기 애니메이션)
-  for (const a of [7, 5, 6, 1]) { await press(`창 닫기 ${a}`).catch((e) => log(e.message)); await page.waitForTimeout(900); }
+  for (const a of [7, 5, 6, 1]) { await press(`창 닫기 ${a}`).catch((e) => fail(e.message)); await page.waitForTimeout(900); }
   await page.waitForTimeout(1200); await snap("all-closed");
+  await expectState("모두 닫은 뒤", ["0", "0", "0", "2", "0", "0", "0"], { "창 관리 중": 0 });
   // 왼쪽 아래 런처 (614): 열기 → 바깥 눌러 닫기 → 런처로 음악·HGAI 열기
   if (obj("런처 버튼")) {
     const launcher = async () => { await press("런처 버튼"); await page.waitForTimeout(700); };
-    await launcher(); await snap("launcher-open");
+    await launcher(); await snap("launcher-open"); await expectState("런처 열림", ["*", "*", "*", "*", "*", "*", "*"], { "런처 열림": 1 });
     { const [px, py] = await toPage(120, 60); await page.mouse.click(px, py); }
-    await page.waitForTimeout(700); await snap("launcher-closed");
+    await page.waitForTimeout(700); await snap("launcher-closed"); await expectState("바깥 눌러 닫음", ["*", "*", "*", "*", "*", "*", "*"], { "런처 열림": 0 });
     await launcher(); await press("런처 음악"); await waitOpen(2); await page.waitForTimeout(1500); await snap("launcher-music");
     await launcher(); await snap("launcher-over-window"); await press("런처 전화"); await waitOpen(3); await page.waitForTimeout(1500); await snap("launcher-phone");
+    await expectState("런처로 연 뒤", ["0", "1", "1", "2", "0", "0", "0"], { "런처 열림": 0, "런처 움직임": 0 });
     log("런처 상태", JSON.stringify(await page.evaluate((ids) => ids.map((id) => Entry.variableContainer.getVariable(id).getValue()),
       ["런처 열림", "런처 움직임"].map((n) => project.variables.find((v) => v.name === n).id))));
   }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {
-  log("FAILED", e.message); await snap("failed");
+  fail("중단: " + e.message); await snap("failed");
 } finally {
-  log("errors", errors.length, JSON.stringify(errors.slice(0, 8)));
+  log("작품 오류", errors.length, JSON.stringify(errors.slice(0, 8)), "막은 외부 요청", blocked);
   await context.close(); await browser.close(); await server.close?.();
   const vids = readdirSync(out).filter((f) => f.endsWith(".webm"));
   if (vids.length) renameSync(path.join(out, vids[0]), path.join(out, "demo.webm"));
   log("video", vids.length ? "demo.webm" : "none");
-  process.exit(0);
+  const report = { failures, errors, blocked_requests: blocked, steps };
+  writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
+  log(failures.length || errors.length ? `실패 ${failures.length}, 작품 오류 ${errors.length}` : "모든 단계 통과");
+  process.exit(failures.length || errors.length ? 1 : 0);
 }

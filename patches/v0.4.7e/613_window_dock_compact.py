@@ -15,14 +15,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _window import THEME  # noqa: E402
 
 ID = "v047-window-dock-compact"
 ISSUE = 0
 NATIVE_NAMES = True
 TITLE = "창 UI: 작은 독"
 
-K = 0.42          # 독 414×86 → 약 174×36, 아이콘 60 → 25
-DOCK_Y = -113     # 독 아래 끝 ≈ −131 (무대 아래 끝 −135)
+K = THEME["dock"]["scale"]     # theme.json. 0.42: 독 414×86 → 약 174×36, 아이콘 60 → 25
+DOCK_Y = THEME["dock"]["y"]    # −113: 독 아래 끝 ≈ −131 (무대 아래 끝 −135)
 OLD_Y = -80.0
 ICONS = ["callIcon", "mesgIcon", "shellIcon", "moreIcon", "powerIcon"]
 BEAT_VAR = "음악 박자 세기"

@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _window import THEME  # noqa: E402
 
 ID = "v047-window-shell-lines"
 ISSUE = 0
@@ -16,7 +18,7 @@ NATIVE_NAMES = True
 TITLE = "셸 화면 줄 수 한도를 보이는 줄 수(18)로"
 
 FUNC = "fcgm"
-OLD, NEW = "23", "18"
+OLD, NEW = "23", str(THEME["shell"]["max_lines"])  # theme.json
 
 
 def apply(ctx):

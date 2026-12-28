@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 from pathlib import Path
 
@@ -16,15 +17,27 @@ from _communications import Blocks  # noqa: E402
 APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원"}
 APP_SCENES = {"shell": 1, "music": 2, "call": 3, "mesg": 4, "hgai1": 5, "hgai2": 5, "hgai3": 5,
               "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7}
-# 떠 있는 창: (원점 x, 원점 y, 배율). 무대 480×270, 제목 표시줄 20은 원점 위쪽.
-# 창 자리·배율. 런타임 확인(2026-12-27, Tess 실행) 뒤 작은 독(613, 윗변 y ≈ −95)에 맞춤(2026-12-28):
-# 제목 표시줄 윗변 ≈ 135, 창 아래 끝이 독 위(> −95)에 오게.
-FLOAT = {1: (0, 11, 0.76), 2: (-55, 24, 0.66), 3: (55, 24, 0.66), 4: (30, 20, 0.66),
-         5: (0, 11, 0.76), 6: (-35, 20, 0.66), 7: (0, 35, 0.5)}
+# 디자인 값은 v0.4.7e/theme.json 한곳에 둔다 (docs/THEME.md). 창 자리: (원점 x, 원점 y, 배율), 무대 480×270.
+THEME_PATH = Path(__file__).parent / "v0.4.7e" / "theme.json"
+
+
+def load_theme(path: Path = THEME_PATH) -> dict:
+    theme = json.loads(path.read_text(encoding="utf-8"))
+    win = theme["window"]
+    missing = [k for k in ("float", "title_h", "title_font_size", "button_w", "min_offset", "close_offset",
+                           "fullscreen_close", "colors") if k not in win]
+    if missing or sorted(map(int, win["float"])) != sorted(APPS):
+        raise ValueError(f"theme.json window 값이 모자람: {missing or 'float'}")
+    return theme
+
+
+THEME = load_theme()
+FLOAT = {int(k): tuple(v) for k, v in THEME["window"]["float"].items()}
 KEEP_SCENES = ("boot", "welcome", "lock", "poweroff")
 FRAME_TEMPLATE = ("call", "전화 수신 버튼")  # 배경색 있는 글상자 (UT3 phone-ui가 만든 버튼)
-TITLE_H = 20
-COLORS = {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e5484d", "min": "#5a6b86"}  # 장면 이동을 그대로 두는 곳
+TITLE_H = THEME["window"]["title_h"]
+COLORS = THEME["window"]["colors"]
+FONT = THEME["font"]
 
 LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대")
 VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
@@ -387,11 +400,13 @@ class Frame:
         ctx, w, b, a = self.w.ctx, self.w, self.w.b, self.app
         fx, fy, _ = FLOAT[a]
         hw, hh = self.hw, self.hh
+        T = THEME["window"]
         spec = {  # 이름: (x, y, 너비, 높이, 글, 배경, 층)
             "body": (fx, fy, 2 * hw, 2 * hh, " ", COLORS["body"], 1),  # 빈 글이면 이름이 보임(런타임 확인)
             "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a], COLORS["title"], 4),
-            "min": (fx + hw - 32, fy + hh + TITLE_H / 2, 20, TITLE_H, "–", COLORS["min"], 4.1),
-            "close": (fx + hw - 10, fy + hh + TITLE_H / 2, 20, TITLE_H, "×", COLORS["close"], 4.2),
+            "min": (fx + hw - T["min_offset"], fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "–", COLORS["min"], 4.1),
+            "close": (fx + hw - T["close_offset"], fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "×", COLORS["close"],
+                      4.2),
         }
         scripts = {}
         for role, (x, y, width, height, text, bg, layer) in spec.items():
@@ -405,7 +420,8 @@ class Frame:
             e = obj["entity"]
             ctx.expect(obj["objectType"] == "textBox", "창 틀 템플릿이 글상자가 아님")
             e.update(x=x, y=y, width=width, height=height, text=text, visible=False, bgColor=bg,
-                     colour=COLORS["text"], lineBreak=True, fontSize=14, font="bold 14px NanumSquareRound",
+                     colour=COLORS["text"], lineBreak=True, fontSize=T["title_font_size"],
+                     font=f"bold {T['title_font_size']}px {FONT}",
                      scaleX=1, scaleY=1)
             obj["text"] = text
             obj["sprite"]["sounds"] = []
@@ -427,7 +443,7 @@ class Frame:
         rel = lambda axis, v: b.calc(w.origin(axis, a), "PLUS", v)  # noqa: E731
         floating = [b.block("locate_xy", rel("x", _num(x - fx)), rel("y", _num(y - fy)), None), b.block("show", None)]
         if role == "close":
-            full = [b.block("locate_xy", b.number(228), b.number(123), None), b.block("show", None)]
+            full = [b.block("locate_xy", *map(b.number, THEME["window"]["fullscreen_close"]), None), b.block("show", None)]
         else:
             full = [b.block("hide", None)]
         return [w.on("창 보이기"),

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _window import APPS, FLOAT, VAR_TEMPLATE, Window, _num  # noqa: E402
+from _window import APPS, FLOAT, THEME, VAR_TEMPLATE, Window, _num  # noqa: E402
 
 ID = "v047-window-animation"
 ISSUE = 0
@@ -23,9 +23,10 @@ TITLE = "창 UI: 열기·닫기 애니메이션"
 
 OPEN_THREADS = {"openShell": 1, "openCall": 3, "openMesg": 4}
 ICONS = {1: "shellIcon", 3: "callIcon", 4: "mesgIcon", 6: "moreIcon", 7: "powerIcon"}
-OPEN_STEPS, CLOSE_STEPS, OUT_STEPS = 18, 16, 5   # 60fps에서 약 0.3초·0.27초·0.08초
-EASE = 4          # 남은 거리의 1/4씩 (감속). 18번이면 99% 넘게 다가간 뒤 정확히 맞춘다
-OPEN_FADE = 40    # 열 때 투명도 40에서 0으로
+_A = THEME["animation"]  # theme.json
+OPEN_STEPS, CLOSE_STEPS, OUT_STEPS = _A["open_steps"], _A["close_steps"], _A["out_steps"]  # 60fps에서 약 0.3·0.27·0.08초
+EASE = _A["ease"]            # 남은 거리의 1/EASE씩 (감속). 18번이면 99% 넘게 다가간 뒤 정확히 맞춘다
+OPEN_FADE = _A["open_fade"]  # 열 때 투명도 OPEN_FADE에서 0으로
 
 
 def apply(ctx):
