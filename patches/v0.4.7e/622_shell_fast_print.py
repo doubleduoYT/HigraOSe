@@ -15,6 +15,7 @@ Tess(EntryJS 4.0.22)에서 40글자를 키 사이 30ms로 치면 1초 동안 아
    줄 수 맞추기·화면 새로 그리기·잠금은 그대로.
 2. 키 대기열 한도 64 → 256.
 3. 키 대기열 소비자: 이어진 보통 글자는 한 묶음(최대 64글자)으로, 이어진 지우기는 한 번에 (batch_keys).
+4. 긴 줄 접기: 한 줄이 COLS(96)글자가 되면 줄을 바꾼다 (창 오른쪽 밖으로 나가 앞 글자만 보이던 것).
 """
 import sys
 from pathlib import Path
@@ -29,6 +30,7 @@ NATIVE_NAMES = True
 TITLE = "셸: 특수 표시 없는 출력은 한 번에, 키 대기열 256"
 
 FUNC = "fcgm"
+COLS = 96  # 셸 한 줄 최대 글자 (떠 있는 셸 창 안쪽에 맞춤, Tess에서 140글자 줄이 창 밖으로 나감)
 SPECIAL = "дрлятг"
 OLD_BOUND, NEW_BOUND = "64", "256"
 
@@ -58,8 +60,48 @@ def apply(ctx):
     plain = absent(SPECIAL[0])
     for ch in SPECIAL[1:]:
         plain = b.both(plain, absent(ch))
-    fast = b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), ctx.clone(param)))
-    body[where] = b.choose(plain, [fast], [rep])
+    # 4. 긴 줄 접기: 한 줄이 COLS 글자가 되면 줄을 바꾼다. 안 접으면 창(와 무대) 오른쪽 밖으로 나가 앞 글자만 보였다.
+    #    지금 줄의 글자 수를 `셸 줄 글자`로 센다 (줄바꿈 0, 붙이면 +1, 탭 +4, 지우기 −1).
+    from _window import VAR_TEMPLATE
+    ctx.add_variable(VAR_TEMPLATE, "셸 줄 글자", 0)
+    LINE = "셸 줄 글자"
+
+    def branch(ch):
+        hits = [blk for blk, _, _ in iter_blocks(rep["statements"][0]) if blk["type"] == "if_else"
+                and isinstance(blk["params"][0], dict) and blk["params"][0]["type"] == "boolean_basic_operator"
+                and isinstance(blk["params"][0]["params"][2], dict) and blk["params"][0]["params"][2]["params"][0] == ch]
+        ctx.expect(len(hits) == 1, f"특수 표시 {ch!r} 갈래 {len(hits)}개")
+        return hits[0]["statements"]
+    wrap = lambda: b.guard(b.compare(b.get(LINE), "GREATER", COLS - 1),  # noqa: E731
+                           b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), b.text("\n"))),
+                           b.change("셸 화면 줄 수", 1), b.set(LINE, 0))
+    branch("д")[0].append(b.set(LINE, 0))
+    branch("т")[0].extend([b.change(LINE, 4), wrap()])
+    tail = branch("г")[1]
+    ctx.expect(len(tail) == 1 and tail[0]["type"] == "set_variable", "보통 글자 붙이기 갈래 모양이 다름")
+    tail.extend([b.change(LINE, 1), wrap()])
+    erase_one = [blk for blk, _, _ in iter_blocks(branch("л")[0]) if blk["type"] == "if_else"]
+    ctx.expect(len(erase_one) == 1, "지우기 갈래 모양이 다름")
+    for st in erase_one[0]["statements"]:
+        st.append(b.guard(b.compare(b.get(LINE), "GREATER", 0), b.change(LINE, -1)))
+    # 특수 표시가 없으면 줄 단위 조각으로 붙인다: 지금 줄에 남은 칸만큼씩, 다 차면 줄바꿈 (조각마다 한 프레임)
+    for name in ("셸 출력 남은", "셸 출력 칸"):
+        ctx.add_variable(VAR_TEMPLATE, name, 0)
+    R, N = "셸 출력 남은", "셸 출력 칸"
+    sub = lambda s_, i, j: b.block("substring", None, s_, None, i, None, j, None)  # noqa: E731
+    newline = lambda: [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), b.text("\n"))),  # noqa: E731
+                       b.change("셸 화면 줄 수", 1), b.set(LINE, 0)]
+    fast = [b.set(R, ctx.clone(param)),
+            b.block("repeat_while_true", b.compare(b.length(b.get(R)), "GREATER", 0), "while", None, bodies=([
+                b.guard(b.compare(b.get(LINE), "GREATER", COLS - 1), *newline()),
+                b.set(N, b.calc(b.number(COLS), "MINUS", b.get(LINE))),
+                b.choose(b.compare(b.length(b.get(R)), "GREATER", b.get(N)),
+                         [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), sub(b.get(R), b.number(1), b.get(N)))),
+                          b.set(R, sub(b.get(R), b.calc(b.get(N), "PLUS", b.number(1)), b.length(b.get(R)))),
+                          *newline()],
+                         [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), b.get(R))),
+                          b.set(LINE, b.calc(b.get(LINE), "PLUS", b.length(b.get(R)))), b.set(R, b.text(""))])],))]
+    body[where] = b.choose(plain, fast, [rep])
     ctx.touch(s, "replace", rep["id"], "특수 표시 없는 문자열은 한 번에 붙임")
 
     hits = []
@@ -160,7 +202,10 @@ def batch_keys(ctx, b):
                      b.set("셸 지우기 수", b.length(b.get("셸 입력줄")))),
              b.guard(b.compare(k(), "GREATER", 0),
                      b.block("wait_until_true", b.state("셸 출력 잠금", 0), None), b.set("셸 출력 잠금", 1),
-                     cut("셸 입력줄", k), cut("셸 화면 문자열", k),
+                     cut("셸 입력줄", k),
+                     # 화면은 지금 줄 안에서만 지운다 (원래 처리기도 줄바꿈은 안 지움)
+                     b.guard(b.compare(k(), "GREATER", b.get("셸 줄 글자")), b.set("셸 지우기 수", b.get("셸 줄 글자"))),
+                     cut("셸 화면 문자열", k), b.set("셸 줄 글자", b.calc(b.get("셸 줄 글자"), "MINUS", k())),
                      b.block("message_cast", ctx.message_id("shellRefr"), None), b.set("셸 출력 잠금", 0))]
     one = body[1:]
     body[1:] = [b.choose(b.both(printable(), accepting()), collect,

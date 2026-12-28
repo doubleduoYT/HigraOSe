@@ -303,9 +303,12 @@ try {
     const t0 = Date.now(); const seen = [];
     while (Date.now() - t0 < 10_000) { const t = await scr(); const tail = t.split("\n").slice(-2).map((x) => x.length).join("/");
       if (seen[seen.length - 1]?.[1] !== tail) seen.push([((Date.now() - t0) / 1000).toFixed(1), tail]);
-      if (t.includes(long + "\n")) break; await page.waitForTimeout(100); }
+      if (t.replace(/\n/g, "").includes(long + "guest")) break; await page.waitForTimeout(100); }
     log("긴 출력", ((Date.now() - t0) / 1000).toFixed(1), "초", JSON.stringify(seen));
-    if (!(await scr()).includes(long)) fail("긴 출력이 다 나오지 않음");
+    { const t = await scr(); const lines = t.split("\n"); const widest = Math.max(...lines.map((x) => x.replace("█", "").length));
+      log("긴 출력 가장 긴 줄", widest);
+      if (!t.replace(/\n/g, "").includes(long)) fail("긴 출력이 다 나오지 않음");
+      if (widest > 96) fail(`셸 줄이 접히지 않음 (${widest}글자)`); }
     await snap("shell-long"); }
   if (process.env.HIGRA_QUICK === "shell") throw new Error("HIGRA_QUICK=shell: 여기서 멈춤 (조사용)");
   // 제목 표시줄 끌기
