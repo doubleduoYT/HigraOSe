@@ -19,9 +19,10 @@
 ## 1.5 둥근 창·경계 (2026-12-28)
 | ID | 할 일 |
 |---|---|
-| D1 | ✅ 둥근 창 시제품(셸), theme `window.rounded` (WINDOW_SPEC §22). 나머지 앱은 리모델링 때 apps에 추가 |
-| D2 | ✅ 창 경계 검사(window-demo `overflow`). 남은 넘침: 설정 longDock·bg3, HGAI 배경·개발자 버튼·캐릭터, 전원 bg2·끄기 |
-| D3 | 넘침을 없앤 뒤 `HIGRA_STRICT_BOUNDS=1`을 기본으로 |
+| D1 | ✅ 둥근 창: 7개 앱 모두, theme `window.rounded` (WINDOW_SPEC §22) |
+| D2 | ✅ 창 경계·모서리 검사(window-demo `overflow`), 넘침 4개 고침(615) |
+| D3 | ✅ 넘침을 실패로 세는 것이 기본 |
+| D4 | 런처를 화면 모서리에서 커지는 사분원 메뉴로(참고: 모바일 게임 일시정지 메뉴 — 모서리에서 큰 원이 커지고 둥근 단추가 놓임, 수치·배치만 참고) |
 
 ## 2. 창 동작 다듬기 (겉모습과 무관)
 | ID | 할 일 |

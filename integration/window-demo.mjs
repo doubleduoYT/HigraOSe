@@ -35,7 +35,7 @@ const errors = [];      // 작품 오류 (실패로 셈)
 let blocked = 0;        // 막은 외부 요청 때문의 "Failed to load resource" (실패 아님)
 const failures = [];    // 기대와 다른 단계
 const steps = [];       // 화면마다 상태 (report.json)
-const overflow = [];    // 창 틀 밖으로 나간 앱 부품 (HIGRA_STRICT_BOUNDS=1이면 실패로 셈)
+const overflow = [];    // 창 틀 밖으로 나간 앱 부품: 실패로 센다 (HIGRA_STRICT_BOUNDS=0이면 기록만)
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 page.on("console", (e) => {
   const text = e.text();
@@ -92,41 +92,73 @@ try {
   // 기대 상태 확인: 창 열림 리스트(문자 7개, "*"는 아무 값)와 변수
   // 창 경계 검사: 앱 a의 보이는 부품(복제본 포함)이 창 틀(본문 + 제목 표시줄) 밖으로 margin보다 더 나갔는지.
   // 엔트리는 창 밖을 잘라 그릴 수 없으므로 넘침은 그대로 보인다(WINDOW_SPEC §22). 좌표는 무대 단위, 회전은 무시.
+  // 스프라이트는 그림의 불투명한 부분(알파 > 8)만 센다(투명 여백이 큰 그림이 많음).
+  // 둥근 창(theme window.rounded)은 모서리 검사도 한다: 부품이나 제목 단추가 둥근 모서리 바깥 점을 덮으면 "corner".
   const PREFIX = { 1: "셸 ", 2: "음악 ", 3: "전화 ", 4: "문자 ", 5: "HGAI ", 6: "설정 ", 7: "전원 " };
+  const themeWindow = JSON.parse(readFileSync(new URL("../patches/v0.4.7e/theme.json", import.meta.url), "utf8")).window;
+  const roundedApps = new Set((themeWindow.rounded?.apps) ?? []);
   async function checkBounds(a, label, margin = 2) {
-    const ids = project.objects.filter((o) => o.scene === sceneId("home") && o.name.startsWith(PREFIX[a])).map((o) => [o.id, o.name]);
+    const ids = project.objects.filter((o) => o.scene === sceneId("home") && o.name.startsWith(PREFIX[a])).map((o) => [o.id, o.name, false]);
     const frame = [obj(`창 본문 ${a}`), obj(`창 제목 ${a}`)];
-    const found = await page.evaluate(({ ids, frame, margin }) => {
+    if (roundedApps.has(a)) ids.push([obj(`창 최소화 ${a}`), `창 최소화 ${a}`, true], [obj(`창 닫기 ${a}`), `창 닫기 ${a}`, true]);
+    const found = await page.evaluate(({ ids, frame, margin, rounded }) => {
+      window.__opaque ??= new Map();
+      const opaque = (img) => {  // 그림 픽셀 좌표의 불투명 사각형 [x0, y0, x1, y1]
+        if (!img || !img.naturalWidth) return null;
+        if (window.__opaque.has(img.src)) return window.__opaque.get(img.src);
+        let box = null;
+        try {
+          const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+          const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+          const d = g.getImageData(0, 0, c.width, c.height).data;
+          let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+          for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 8) {
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          }
+          box = x1 < 0 ? [0, 0, 0, 0] : [x0, y0, x1 + 1, y1 + 1];
+        } catch { box = null; }
+        window.__opaque.set(img.src, box);
+        return box;
+      };
       const rect = (e) => {
         const sx = Math.abs(e.scaleX), sy = Math.abs(e.scaleY);
-        // 글상자는 가운데가 기준점(엔티티 regX는 0으로 나옴), 스프라이트는 regX·regY(모양 픽셀)
-        const textbox = e.type === "textBox";
-        const left = e.x - (textbox ? e.width / 2 : e.regX) * sx, top = e.y + (textbox ? e.height / 2 : e.regY) * sy;
-        return { left, right: left + e.width * sx, top, bottom: top - e.height * sy };
+        if (e.type === "textBox") {  // 글상자는 가운데가 기준점(엔티티 regX는 0으로 나옴)
+          const left = e.x - e.width / 2 * sx, top = e.y + e.height / 2 * sy;
+          return { left, right: left + e.width * sx, top, bottom: top - e.height * sy };
+        }
+        const img = e.object?.image;
+        let [x0, y0, x1, y1] = [0, 0, e.width, e.height];
+        const ob = opaque(img);
+        if (ob) { const kx = e.width / img.naturalWidth, ky = e.height / img.naturalHeight; [x0, y0, x1, y1] = [ob[0] * kx, ob[1] * ky, ob[2] * kx, ob[3] * ky]; }
+        return { left: e.x + (x0 - e.regX) * sx, right: e.x + (x1 - e.regX) * sx, top: e.y + (e.regY - y0) * sy, bottom: e.y + (e.regY - y1) * sy };
       };
       const fr = frame.map((id) => rect(Entry.container.getObject(id).entity));
       const box = { left: Math.min(...fr.map((r) => r.left)), right: Math.max(...fr.map((r) => r.right)),
         top: Math.max(...fr.map((r) => r.top)), bottom: Math.min(...fr.map((r) => r.bottom)) };
+      const c = 1.5;  // 모서리 바깥 점: 틀 꼭짓점에서 안쪽으로 1.5 (반지름 4 이상이면 둥근 선 밖)
+      const corners = [[box.left + c, box.top - c], [box.right - c, box.top - c], [box.left + c, box.bottom + c], [box.right - c, box.bottom + c]];
       const out = [];
-      for (const [id, name] of ids) {
+      for (const [id, name, cornerOnly] of ids) {
         const object = Entry.container.getObject(id);
         for (const e of [object.entity, ...(object.clonedEntities ?? [])]) {
           if (!e.getVisible() || e.width === 0 || (e.effect && e.effect.alpha <= 0.01)) continue;  // 숨김·완전 투명은 뺌
           const r = rect(e);
-          const by = { left: box.left - r.left, right: r.right - box.right, top: r.top - box.top, bottom: box.bottom - r.bottom };
-          const worst = Math.max(...Object.values(by));
-          if (worst > margin) out.push({ name, by: Object.fromEntries(Object.entries(by).filter(([, v]) => v > margin).map(([k, v]) => [k, Math.round(v)])) });
+          const by = cornerOnly ? {} : { left: box.left - r.left, right: r.right - box.right, top: r.top - box.top, bottom: box.bottom - r.bottom };
+          for (const k of Object.keys(by)) if (by[k] <= margin) delete by[k];
+          const transparentText = e.type === "textBox" && (!e.bgColor || e.bgColor === "transparent");
+          if (rounded && !transparentText && corners.some(([x, y]) => r.left <= x && x <= r.right && r.bottom <= y && y <= r.top)) by.corner = 1;
+          if (Object.keys(by).length) out.push({ name, by: Object.fromEntries(Object.entries(by).map(([k, v]) => [k, Math.round(v)])) });
         }
       }
       return out;
-    }, { ids, frame, margin });
+    }, { ids, frame, margin, rounded: roundedApps.has(a) });
     const seen = new Set();
     for (const f of found) {
       const key = f.name + JSON.stringify(f.by);
       if (seen.has(key)) continue;
       seen.add(key);
       overflow.push({ step: label, app: a, ...f });
-      if (process.env.HIGRA_STRICT_BOUNDS === "1") fail(`${label}: ${f.name} 창 밖 ${JSON.stringify(f.by)}`);
+      if (process.env.HIGRA_STRICT_BOUNDS !== "0") fail(`${label}: ${f.name} 창 밖 ${JSON.stringify(f.by)}`);
     }
     if (found.length) log(`창 경계: ${label} 창 ${a} 밖으로 나간 부품 ${seen.size}개`);
   }

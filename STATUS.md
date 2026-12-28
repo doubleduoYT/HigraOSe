@@ -43,3 +43,4 @@
 2026-12-28 — Claude: 리모델링 준비 R1–R3. 디자인 값을 patches/v0.4.7e/theme.json으로 모음(빌드 22개 바이트 동일 확인), window-demo에 상태 확인·종료 코드·report.json, 화면 비교 window_compare.py(밀림 2픽셀 허용), 새 앱 추가 문서 docs/ADD_APP.md, tests/test_window_theme.py. 화면 비교로 런처 버튼이 처음에 배경 뒤에 깔리던 문제를 찾아 614에서 고침.
 
 2026-12-28 — Claude: 둥근 창 시제품(셸, theme window.rounded + assets/window-round/build.py)과 window-demo 창 경계 검사. 엔트리는 창 밖을 잘라 그리지 못해 넘침은 검사로 찾는다. 첫 결과 설정·HGAI·전원 부품 일부가 창 밖(WINDOW_SPEC §22). Tess 실행 통과.
+2026-12-28 — Claude: 7개 창 모두 둥글게, 경계 검사를 불투명 부분 기준 + 모서리 검사로, 남은 넘침 4개 수정(615: 배경 3개 크기, 설정 판 그림·위치). Tess에서 넘침 0, 기본으로 실패 처리.

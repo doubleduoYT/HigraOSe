@@ -512,10 +512,12 @@ SPRITE_TEMPLATE = ("home", "0001_0.png9")  # home의 숨긴 스프라이트 (601
 def round_frame(ctx, app: int, scene: str, name: str, x: float, y: float):
     """assets/window-round의 앱 그림으로 창 틀 스프라이트를 만든다. 그림 2픽셀 = 무대 1단위."""
     pictures = json.loads(ROUND_MANIFEST.read_text(encoding="utf-8"))["pictures"]
-    spec = pictures.get(f"frame_{app}")
-    ctx.expect(spec is not None, f"둥근 창 그림 frame_{app} 없음: assets/window-round/build.py로 만드세요")
+    k = FLOAT[app][2]
+    pic = f"frame_{round(2 * (2 * (240 * k + 2)))}x{round(2 * (2 * (135 * k + 2) + TITLE_H))}"  # build.py frame_name
+    spec = pictures.get(pic)
+    ctx.expect(spec is not None, f"둥근 창 그림 {pic} 없음: assets/window-round/build.py로 만드세요")
     sc = ctx.new_object_from(*SPRITE_TEMPLATE, scene, name, x=x, y=y, scaleX=0.5, scaleY=0.5, visible=False,
-                             picture={k: spec[k] for k in ("filename", "width", "height")})
+                             picture={f: spec[f] for f in ("filename", "width", "height")})
     return sc
 
 

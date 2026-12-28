@@ -23,6 +23,12 @@ def frame_size(theme: dict, app: str) -> tuple[float, float]:
     return 2 * (240 * k + 2), 2 * (135 * k + 2) + theme["window"]["title_h"]
 
 
+def frame_name(theme: dict, app: str) -> str:
+    """그림 이름은 크기로: frame_<너비>x<높이> (픽셀). _window.round_frame도 같은 식으로 찾는다."""
+    w, h = frame_size(theme, app)
+    return f"frame_{round(w * PX)}x{round(h * PX)}"
+
+
 def frame_image(theme: dict, app: str) -> Image.Image:
     win, rnd = theme["window"], theme["window"]["rounded"]
     w, h = frame_size(theme, app)
@@ -37,12 +43,24 @@ def frame_image(theme: dict, app: str) -> Image.Image:
     return image
 
 
+def sheet_image(theme: dict) -> Image.Image:
+    """설정 앱 아래 판(longDock) 대신 쓸 짧은 판: 원래 그림처럼 둥근 사각형 한 장, 창 안에 들어가는 높이 (615)."""
+    sh = theme["window"]["rounded"]["settings_sheet"]
+    image = Image.new("RGBA", (sh["width"], sh["height"]))
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, sh["width"] - 1, sh["height"] - 1), sh["radius"], fill=sh["color"])
+    return image
+
+
 def outputs(theme: dict):
     manifest = {}
-    for app in theme["window"]["rounded"]["apps"]:
-        name = f"frame_{app}"
+    images = {}
+    for app in theme["window"]["rounded"]["apps"]:  # 같은 크기의 창은 그림 한 장 (manifest filename이 겹치면 안 됨)
+        images.setdefault(frame_name(theme, str(app)), lambda app=app: frame_image(theme, str(app)))
+    images = list(images.items())
+    images.append(("settings_sheet", lambda: sheet_image(theme)))
+    for name, draw in images:
         encoded = io.BytesIO()
-        frame_image(theme, str(app)).save(encoded, format="PNG", compress_level=9)
+        draw().save(encoded, format="PNG", compress_level=9)
         data = encoded.getvalue()
         digest = hashlib.sha256(data).hexdigest()
         image = Image.open(io.BytesIO(data))
@@ -60,11 +78,11 @@ def main():
     wanted = dict(outputs(theme))
     if args.check:
         stale = [n for n, data in wanted.items() if not (HERE / n).is_file() or (HERE / n).read_bytes() != data]
-        extra = [p.name for p in HERE.glob("frame_*.png") if p.name not in wanted]
+        extra = [p.name for p in HERE.glob("*.png") if p.name not in wanted]
         if stale or extra:
             parser.exit(1, f"theme.json과 다름: {stale + extra}. build.py로 다시 만드세요\n")
         return
-    for p in HERE.glob("frame_*.png"):
+    for p in HERE.glob("*.png"):
         if p.name not in wanted:
             p.unlink()
     for name, data in wanted.items():

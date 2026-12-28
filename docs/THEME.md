@@ -13,7 +13,7 @@
 | `window.title_h`, `title_font_size`, `button_w`, `min_offset`, `close_offset` | 제목 표시줄 높이·글자, 최소화·닫기 버튼 너비와 오른쪽 끝에서의 거리 | 창 틀(Frame) |
 | `window.fullscreen_close` | 모바일(창 모드 1) 전체 화면일 때 닫기 버튼 자리 | 창 틀 |
 | `window.colors` | 본문·제목·글자·닫기·최소화 색 | 창 틀 |
-| `window.rounded` | 둥근 창 앱 목록, 반지름, 테두리 색, 버튼 안쪽 거리. 바꾸면 `python3 assets/window-round/build.py` | 창 틀 (WINDOW_SPEC §22) |
+| `window.rounded` | 둥근 창 앱 목록, 반지름, 테두리 색, 단추 안쪽 거리, 내용 안쪽 거리, 설정 판 그림. 바꾸면 `python3 assets/window-round/build.py` | 창 틀, 615 |
 | `animation` | 열기·닫기 단계 수, 감속(`ease`), 열 때 투명도 | 609 |
 | `dock` | 독·아이콘 배율(613 이전 크기 기준)과 y | 613 |
 | `launcher` | 버튼 자리·크기·글자, 패널 자리·격자·아이콘 크기, 열고 닫는 단계, 색 | 614 |
@@ -56,4 +56,4 @@ python3 integration/window_compare.py /private/run-base /private/run-new --diff 
 
 ## 창 경계 검사
 window-demo는 창마다 앱 부품이 창 틀 밖으로 나갔는지 `report.json`의 `overflow`에 적는다(엔트리는 잘라 그리지 못함).
-`HIGRA_STRICT_BOUNDS=1`이면 실패로 센다. 리모델링 뒤에는 이 목록이 비도록 고치는 것을 목표로 한다. 첫 결과는 WINDOW_SPEC §22.
+넘침은 실패로 센다(`HIGRA_STRICT_BOUNDS=0`이면 기록만). 둥근 창은 모서리 덮음도 센다. WINDOW_SPEC §22.

@@ -77,9 +77,11 @@ class RoundedFrameTest(unittest.TestCase):
         for app in rounded.get("apps", []):
             with self.subTest(app=app):
                 self.assertIn(app, W.APPS)
-                spec = pictures[f"frame_{app}"]
                 w, h = 2 * (240 * W.FLOAT[app][2] + 2), 2 * (135 * W.FLOAT[app][2] + 2) + W.TITLE_H
+                spec = pictures[f"frame_{round(2 * w)}x{round(2 * h)}"]
                 self.assertEqual((spec["width"], spec["height"]), (round(2 * w), round(2 * h)))
+        names = [spec["filename"] for spec in pictures.values()]
+        self.assertEqual(len(names), len(set(names)), "그림 filename 중복")
         self.assertLess(rounded.get("button_inset", 0) + theme["window"]["close_offset"] + 10, 60)
 
 

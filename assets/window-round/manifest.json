@@ -1,12 +1,36 @@
 {
   "pictures": {
-    "frame_1": {
-      "source": "frame_1.png",
+    "frame_738x458": {
+      "source": "frame_738x458.png",
       "filename": "47652b513b6cd7c24e9136b20706018b",
       "sha256": "47652b513b6cd7c24e9136b20706018b37676b9d66d2ef55a432e27339ea3f34",
       "bytes": 2258,
       "width": 738,
       "height": 458
+    },
+    "frame_642x404": {
+      "source": "frame_642x404.png",
+      "filename": "fcb82aab0716eb310d455ac24b11f5d6",
+      "sha256": "fcb82aab0716eb310d455ac24b11f5d659ca20ecd59874fe7e576b0d68f17a95",
+      "bytes": 1876,
+      "width": 642,
+      "height": 404
+    },
+    "frame_488x318": {
+      "source": "frame_488x318.png",
+      "filename": "2311107121d1ddb5e4ea6513e3fff1e6",
+      "sha256": "2311107121d1ddb5e4ea6513e3fff1e681e13c28e73a102a9aae03b25e93ff3e",
+      "bytes": 1305,
+      "width": 488,
+      "height": 318
+    },
+    "settings_sheet": {
+      "source": "settings_sheet.png",
+      "filename": "6dc91c96b9c1a5f39a566afc068dca3b",
+      "sha256": "6dc91c96b9c1a5f39a566afc068dca3bfa28e0623c05023d0422a34866eb6dd2",
+      "bytes": 3719,
+      "width": 960,
+      "height": 606
     }
   }
 }
