@@ -51,6 +51,21 @@ def sheet_image(theme: dict) -> Image.Image:
     return image
 
 
+def launcher_images(theme: dict):
+    """사분원 런처(614): 왼쪽 아래 모서리가 중심인 사분원 판과 둥근 단추 바탕."""
+    L = theme["launcher"]
+    r = L["radius"] * PX
+    disc = Image.new("RGBA", (r, r))
+    d = ImageDraw.Draw(disc)
+    d.pieslice((-r, 0, r - 1, 2 * r - 1), 270, 360, fill=L["colors"]["disc"])  # 중심 = 그림 왼쪽 아래
+    d.arc((-r, 0, r - 1, 2 * r - 1), 270, 360, fill=L["colors"]["edge"], width=PX)
+    yield "launcher_disc", disc
+    c = L["circle"] * PX
+    circle = Image.new("RGBA", (c, c))
+    ImageDraw.Draw(circle).ellipse((0, 0, c - 1, c - 1), fill=L["colors"]["circle"])
+    yield "launcher_circle", circle
+
+
 def outputs(theme: dict):
     manifest = {}
     images = {}
@@ -58,6 +73,7 @@ def outputs(theme: dict):
         images.setdefault(frame_name(theme, str(app)), lambda app=app: frame_image(theme, str(app)))
     images = list(images.items())
     images.append(("settings_sheet", lambda: sheet_image(theme)))
+    images += [(name, lambda image=image: image) for name, image in launcher_images(theme)]
     for name, draw in images:
         encoded = io.BytesIO()
         draw().save(encoded, format="PNG", compress_level=9)

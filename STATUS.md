@@ -44,3 +44,4 @@
 
 2026-12-28 — Claude: 둥근 창 시제품(셸, theme window.rounded + assets/window-round/build.py)과 window-demo 창 경계 검사. 엔트리는 창 밖을 잘라 그리지 못해 넘침은 검사로 찾는다. 첫 결과 설정·HGAI·전원 부품 일부가 창 밖(WINDOW_SPEC §22). Tess 실행 통과.
 2026-12-28 — Claude: 7개 창 모두 둥글게, 경계 검사를 불투명 부분 기준 + 모서리 검사로, 남은 넘침 4개 수정(615: 배경 3개 크기, 설정 판 그림·위치). Tess에서 넘침 0, 기본으로 실패 처리.
+2026-12-28 — Claude: 런처를 왼쪽 아래 모서리에서 커지는 사분원 메뉴로 개편(614, 판·단추 그림은 build.py가 theme로 그림). Tess 실행 통과.

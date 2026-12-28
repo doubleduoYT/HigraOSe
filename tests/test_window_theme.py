@@ -12,6 +12,7 @@ import _window as W  # noqa: E402
 
 STAGE_W, STAGE_H = 240, 135   # 무대 반 너비·반 높이. 경계 비교는 1 단위(1픽셀 미만) 허용
 DOCK_IMAGE_H = 86             # 613 이전 독 높이 (414×86)
+DOCK_IMAGE_W = 414
 
 
 class ThemeTest(unittest.TestCase):
@@ -32,22 +33,38 @@ class ThemeTest(unittest.TestCase):
                 self.assertGreaterEqual(fy - hh, dock_top - 1, "창 아래가 독에 가림")
                 self.assertLessEqual(abs(fx) + hw, STAGE_W + 1, "창이 무대 옆으로 나감")
 
-    def test_launcher_panel_on_stage_and_above_dock(self):
+    def test_launcher_quarter_menu(self):
+        import importlib.util
         L = self.theme["launcher"]
-        rows = -(-len(W.APPS) // L["cols"])
-        width = L["cols"] * L["cell_w"] + 2 * L["pad"]
-        height = L["header_h"] + rows * L["cell_h"] + 2 * L["pad"]
-        dock_top = self.theme["dock"]["y"] + DOCK_IMAGE_H * self.theme["dock"]["scale"] / 2
-        self.assertGreaterEqual(L["panel_left"], -STAGE_W)
-        self.assertLessEqual(L["panel_left"] + width, STAGE_W)
-        self.assertLessEqual(L["panel_bottom"] + height, STAGE_H)
-        self.assertGreaterEqual(L["panel_bottom"], dock_top - 1.5)  # 지금 1.06 단위(약 2픽셀) 겹침: 패널이 앞이라 안 보임
+        spec = importlib.util.spec_from_file_location("launcher", ROOT / "patches" / "v0.4.7e" / "614_window_launcher.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(ROOT / "tools"))
+        spec.loader.exec_module(mod)
+        cx, cy, R, c = *L["corner"], L["radius"], L["circle"]
+        self.assertEqual((cx, cy), (-STAGE_W, -STAGE_H), "사분원 중심은 무대 왼쪽 아래 모서리")
+        self.assertEqual(sorted(a for _, apps in L["rings"] for a in apps), sorted(W.APPS))
+        dock_left = -DOCK_IMAGE_W * self.theme["dock"]["scale"] / 2
+        self.assertLess(cx + R, dock_left - 5, "사분원이 독에 닿음")
+        pos = mod.ring_positions()
+        bx, by, bs = L["button"]
+        for app, (x, y) in pos.items():
+            with self.subTest(app=W.APPS[app]):
+                self.assertLess(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 + c / 2, R, "단추가 판 밖")
+                self.assertGreaterEqual(y - c / 2, -STAGE_H - 0.5, "단추가 무대 아래로")
+                self.assertGreaterEqual(x - c / 2, -STAGE_W - 0.5, "단추가 무대 옆으로")
+                # 원(단추)과 정사각형(런처 버튼) 사이: 원 중심에서 정사각형의 가장 가까운 점까지 거리
+                nx, ny = min(max(x, bx - bs / 2), bx + bs / 2), min(max(y, by - bs / 2), by + bs / 2)
+                self.assertGreater(((x - nx) ** 2 + (y - ny) ** 2) ** 0.5, c / 2 + 2, "런처 버튼과 겹침")
+        items = list(pos.values())
+        for i, (x1, y1) in enumerate(items):
+            for x2, y2 in items[i + 1:]:
+                self.assertGreaterEqual(((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5, c - 0.5, "단추끼리 겹침")
 
     def test_colors_are_hex(self):
         colors = {**self.theme["window"]["colors"], **self.theme["launcher"]["colors"]}
         for name, value in colors.items():
             with self.subTest(name=name):
-                self.assertRegex(value, r"^#[0-9a-fA-F]{6}$")
+                self.assertRegex(value, r"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")  # 8자리 = 알파 포함
 
     def test_missing_key_is_rejected(self):
         bad = json.loads(W.THEME_PATH.read_text(encoding="utf-8"))

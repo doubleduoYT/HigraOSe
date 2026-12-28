@@ -31,6 +31,22 @@
       "bytes": 3719,
       "width": 960,
       "height": 606
+    },
+    "launcher_disc": {
+      "source": "launcher_disc.png",
+      "filename": "682d22a84495ef2db4a439fdd29aa174",
+      "sha256": "682d22a84495ef2db4a439fdd29aa17416902d18ccf956ff1dfdf6466ef0d81d",
+      "bytes": 1273,
+      "width": 280,
+      "height": 280
+    },
+    "launcher_circle": {
+      "source": "launcher_circle.png",
+      "filename": "06b096fab64e365ef1eba090afc7a6ad",
+      "sha256": "06b096fab64e365ef1eba090afc7a6ad3dfa351b038c7c40a03f5d7bfc954397",
+      "bytes": 388,
+      "width": 68,
+      "height": 68
     }
   }
 }
