@@ -567,6 +567,19 @@ try {
     if ((await txt("파일 경로")) !== "/home/guest") fail("폴더 들어가기 안 됨");
     await snap("files-back");
   }
+  // 날씨 앱 (624): 런처로 열기, 도시 바꾸기. Tess는 외부 요청을 막아 "정보 없음"만 확인할 수 있다
+  if (obj("날씨 도시")) {
+    const txt = (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj(n));
+    await viaLauncher("날씨"); await waitOpen(12); await page.waitForTimeout(2500); await snap("weather-open"); await checkBounds(12, "weather-open");
+    const first = [await txt("날씨 도시"), await txt("날씨 오늘 하늘"), await txt("날씨 오늘 기온"), await txt("날씨 내일 카드")];
+    log("날씨 앱", JSON.stringify(first));
+    if (first[0] !== "서울" || first[1] !== "날씨 정보 없음" || !first[3].includes("정보 없음")) fail(`날씨 앱 ${JSON.stringify(first)}`);
+    await press("날씨 다음 도시"); await page.waitForTimeout(800);
+    const busan = await txt("날씨 도시"); await press("날씨 이전 도시"); await page.waitForTimeout(400);
+    await press("날씨 이전 도시"); await page.waitForTimeout(800); const jeju = await txt("날씨 도시");
+    log("날씨 도시 바꾸기", busan, jeju); await snap("weather-city");
+    if (busan !== "부산" || jeju !== "제주") fail(`도시 바꾸기 ${busan} ${jeju}`);
+  }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {
   fail("중단: " + e.message); await snap("failed");

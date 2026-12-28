@@ -119,6 +119,12 @@ def app_icons(theme: dict):
     d.rounded_rectangle((5 * u, 11 * u, 27 * u, 25 * u), 2 * u, fill=c["icon_fg"])
     d.line((8 * u, 15 * u, 24 * u, 15 * u), fill="#33496b", width=int(1.2 * u))
     yield "icon_files", im
+    im, d = base()  # 날씨: 해 + 구름
+    d.ellipse((6 * u, 6 * u, 18 * u, 18 * u), fill=c["icon_accent"])
+    d.ellipse((9 * u, 14 * u, 19 * u, 24 * u), fill=c["icon_fg"])
+    d.ellipse((15 * u, 11 * u, 27 * u, 23 * u), fill=c["icon_fg"])
+    d.rounded_rectangle((8 * u, 18 * u, 27 * u, 25 * u), 3 * u, fill=c["icon_fg"])
+    yield "icon_weather", im
 
 
 def outputs(theme: dict):
