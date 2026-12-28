@@ -27,10 +27,49 @@ const vendor = (url) => {
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const server = await serveProject({ project, assets, assetDirs: [], name: "window-demo", cwd: tess, port: 0, reload: false });
-const browser = await chromium.launch();
+// 소리 (사용자 요청 2026-12-28 "다음 실행 녹화는 소리까지"): Playwright 영상에는 소리가 없다. 페이지의 Web Audio
+// 출력(엔트리 소리는 createjs Web Audio)을 destination에 이을 때 같은 소리를 MediaStreamDestination에도 이어
+// MediaRecorder로 녹음하고, 끝나면 ffmpeg로 영상과 합친다(demo-sound.mp4). HIGRA_SOUND=0이면 안 함.
+const recordSound = process.env.HIGRA_SOUND !== "0";
+const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 const context = await browser.newContext({ viewport: { width: 960, height: 640 },
   recordVideo: { dir: out, size: { width: 960, height: 640 } } });
 const page = await context.newPage();
+const videoStart = Date.now();
+if (recordSound) await page.addInitScript(() => {
+  const rec = window.__higraSound = { chunks: [], start: 0, recorder: null };
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (dest, ...rest) {
+    const r = connect.call(this, dest, ...rest);
+    try {
+      if (dest instanceof AudioDestinationNode) {
+        const ctx = dest.context;
+        if (!ctx.__higraTap) {
+          ctx.__higraTap = ctx.createMediaStreamDestination();
+          if (!rec.recorder) {
+            rec.recorder = new MediaRecorder(ctx.__higraTap.stream, { mimeType: "audio/webm;codecs=opus" });
+            rec.recorder.ondataavailable = (e) => { if (e.data.size) rec.chunks.push(e.data); };
+            rec.recorder.start(1000); rec.start = Date.now();
+          }
+        }
+        connect.call(this, ctx.__higraTap);
+      }
+    } catch { /* 소리 녹음은 시연을 막지 않는다 */ }
+    return r;
+  };
+});
+async function saveSound() {  // 녹음 끝내고 audio.webm으로
+  const got = await page.evaluate(async () => {
+    const rec = window.__higraSound; if (!rec?.recorder) return null;
+    await new Promise((ok) => { rec.recorder.onstop = ok; rec.recorder.stop(); });
+    const buf = new Uint8Array(await new Blob(rec.chunks, { type: "audio/webm" }).arrayBuffer());
+    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { start: rec.start, data: btoa(bin) };
+  }).catch(() => null);
+  if (!got) return null;
+  writeFileSync(path.join(out, "audio.webm"), Buffer.from(got.data, "base64"));
+  return (got.start - videoStart) / 1000;
+}
 const errors = [];      // 작품 오류 (실패로 셈)
 let blocked = 0;        // 막은 외부 요청 때문의 "Failed to load resource" (실패 아님)
 const failures = [];    // 기대와 다른 단계
@@ -198,7 +237,20 @@ try {
   }
 
   // 부팅 → welcome → home (부팅·환영은 실제로 보여 준다, 오래 걸리면 장면을 바로 고른다)
-  await page.waitForTimeout(6000); await snap("boot");
+  { // 로딩 막대(506): 처음 보일 때 비어 있고(1~몇 번 모양) 차례로 차며, 끝에는 사라진다
+    const bar = project.objects.find((o) => o.scene === sceneId("boot") && o.name === "ldBar1")?.id;
+    const seen = []; const t0 = Date.now();
+    const inBoot = () => page.evaluate(() => globalThis.Entry?.scene?.selectedScene?.name ?? "boot").catch(() => "boot");
+    while (bar && Date.now() - t0 < 20_000 && (Date.now() - t0 < 6000 || await inBoot() === "boot")) {
+      const s = await page.evaluate((id) => { const o = globalThis.Entry?.container?.getObject(id); if (!o) return null;
+        const e = o.entity; return [e.getVisible(), parseInt(e.picture?.name ?? "0"), Math.round((e.effect?.alpha ?? 1) * 100) / 100]; }, bar).catch(() => null);
+      if (s && s[0]) seen.push(s); await page.waitForTimeout(80); }
+    log("로딩 막대", seen.length, "번 보임, 처음", JSON.stringify(seen[0]), "끝", JSON.stringify(seen[seen.length - 1]));
+    if (seen.length && seen[0][1] > 10) fail(`로딩 막대가 ${seen[0][1]}번 모양부터 보임`);
+    if (seen.some((x, i) => i > 0 && x[1] + 2 < seen[i - 1][1])) fail("로딩 막대가 줄어듦");
+  }
+  await snap("boot");
+  if (process.env.HIGRA_QUICK === "boot") throw new Error("HIGRA_QUICK=boot: 여기서 멈춤 (조사용)");
   const atScene = () => page.evaluate(() => Entry.scene.selectedScene.name);
   for (let i = 0; i < 40 && (await atScene()) !== "welcome" && (await atScene()) !== "home"; i++) await page.waitForTimeout(500);
   log("scene", await atScene());
@@ -233,6 +285,29 @@ try {
   await press("shellIcon"); await page.waitForTimeout(120); await snap("shell-opening"); await waitOpen(1); await page.waitForTimeout(1500); await snap("shell-open"); await checkBounds(1, "shell-open");
   for (const [cmd, t] of [["help", 9000], ["neofetch", 7000]]) { await page.keyboard.type(cmd, { delay: 70 }); await page.keyboard.press("Enter"); await page.waitForTimeout(t); }
   await snap("shell-typed"); await checkBounds(1, "shell-typed");
+  { // 긴 출력: 다 나오는지 (사용자 보고: 첫 몇 글자만 나오고 뭘 입력해야 나머지가 나옴)
+    const long = "abcdefghij".repeat(12);
+    const scr = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj("셸 screen"));
+    for (const d of [30, 10]) {  // 빠르게 칠 때 (키 반복·빠른 타자): 622 전에는 늦게 나오고 10ms면 글자가 사라졌다
+      const want = long.slice(0, 40); await page.keyboard.type(want, { delay: d });
+      const t0 = Date.now(); let line = "";
+      while (Date.now() - t0 < 5000) { line = (await scr()).split("\n").slice(-1)[0]; if (line.endsWith(want + "█")) break; await page.waitForTimeout(100); }
+      log(`빠른 입력 ${d}ms`, ((Date.now() - t0) / 1000).toFixed(1), "초", JSON.stringify(line.slice(15)));
+      if (!line.endsWith(want + "█") || Date.now() - t0 > 2000) fail(`빠른 입력 ${d}ms: "${line.slice(15)}"`);
+      for (let k = 0; k < 40; k++) await page.keyboard.press("Backspace", { delay: 15 });
+      { const t1 = Date.now(); while (Date.now() - t1 < 8000 && !(await scr()).endsWith("$ █")) await page.waitForTimeout(100);
+        log("  지우기 40번", ((Date.now() - t1) / 1000).toFixed(1), "초"); } }
+    await page.keyboard.type(`echo ${long}`, { delay: 90 });
+    log("입력줄", JSON.stringify((await scr()).split("\n").slice(-1)[0]));
+    await page.keyboard.press("Enter");
+    const t0 = Date.now(); const seen = [];
+    while (Date.now() - t0 < 10_000) { const t = await scr(); const tail = t.split("\n").slice(-2).map((x) => x.length).join("/");
+      if (seen[seen.length - 1]?.[1] !== tail) seen.push([((Date.now() - t0) / 1000).toFixed(1), tail]);
+      if (t.includes(long + "\n")) break; await page.waitForTimeout(100); }
+    log("긴 출력", ((Date.now() - t0) / 1000).toFixed(1), "초", JSON.stringify(seen));
+    if (!(await scr()).includes(long)) fail("긴 출력이 다 나오지 않음");
+    await snap("shell-long"); }
+  if (process.env.HIGRA_QUICK === "shell") throw new Error("HIGRA_QUICK=shell: 여기서 멈춤 (조사용)");
   // 제목 표시줄 끌기
   { const [x, y] = await where("창 제목 1"); const [px, py] = await toPage(x, y); const [qx, qy] = await toPage(x - 40, y - 10);
     await page.mouse.move(px, py); await page.mouse.down(); await page.mouse.move(qx, qy, { steps: 25 }); await page.waitForTimeout(300); await page.mouse.up();
@@ -294,6 +369,25 @@ try {
     await press("설정 위젯 스위치"); await page.waitForTimeout(600);
     const on = [await value("위젯 켜짐"), await shown()];
     log("위젯 스위치", JSON.stringify(off), JSON.stringify(on));
+    if (obj("설정 시계 형식 스위치")) {  // 설정 › 24시간 시계, 애니메이션 (619·621)
+      const text = (n) => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj(n));
+      await press("설정 시계 형식 스위치"); await page.waitForTimeout(1200);
+      const t24 = await text("트레이 시각"), w24 = await text("위젯 시각");
+      log("24시간", t24, w24, await value("시계 24시간"));
+      if (await value("시계 24시간") !== "1" || !/^\d{1,2}:\d{2}$/.test(t24) || !/^\d{1,2}:\d{2}$/.test(w24)) fail(`24시간 시계 "${t24}" "${w24}"`);
+      await snap("settings-24h");
+      await press("설정 시계 형식 스위치"); await page.waitForTimeout(800);
+      if (!/^오[전후] /.test(await text("트레이 시각"))) fail("12시간으로 안 돌아옴");
+      await press("설정 애니 스위치"); await page.waitForTimeout(300);
+      if (await value("애니 켜짐") !== "0") fail("애니 끄기 안 됨");
+      await press("창 최소화 6"); await page.waitForTimeout(60);
+      const seen = await page.evaluate((id) => Entry.container.getObject(id).entity.getVisible(), obj("opclAnim"));
+      await waitOpen(6, 2); log("애니 끔 최소화: 판 보임", seen);
+      if (seen) fail("애니를 껐는데 판이 보임");
+      await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(600);
+      await press("설정 애니 스위치"); await page.waitForTimeout(300);
+      if (await value("애니 켜짐") !== "1") fail("애니 다시 켜기 안 됨");
+    }
     if (off[0] !== "0" || off[1] || off[2] !== "○ 꺼짐" || String(off[3]).toLowerCase() !== "#5a6b86" || on[0] !== "1" || !on[1]) fail(`위젯 스위치 ${off} ${on}`);
   }
   await viaLauncher("음악").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open"); await checkBounds(2, "music-open");
@@ -372,6 +466,18 @@ try {
       const open = st.windows[a - 1] !== "0", v = await vis(`런처 ${label}`), d = await vis(`런처 ${label} 점`);
       if (v !== open || d !== open) fail(`창 전환 ${label}: 창 ${st.windows[a - 1]}, 단추 ${v}, 점 ${d}`);
     }
+    { // 보이는 단추만 안쪽 호부터 차례로 (614 배치): theme rings로 같은 표를 만들어 맞춘다
+      const L = JSON.parse(readFileSync(new URL("../patches/v0.4.7e/theme.json", import.meta.url), "utf8")).launcher;
+      const labels = { 1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원", 8: "계산기", 9: "시계", 10: "메모" };
+      const order = L.rings.flatMap(([, apps]) => apps);
+      const shown = []; for (const a of order) if (obj(`런처 ${labels[a]}`) && await vis(`런처 ${labels[a]}`)) shown.push(a);
+      const slots = []; let left = shown.length;
+      for (const [r, apps] of L.rings) { const c = Math.min(left, apps.length); left -= c;
+        for (let i = 0; i < c; i++) { const g = (90 - 90 / c * (i + 0.5)) * Math.PI / 180; slots.push([L.corner[0] + r * Math.cos(g), L.corner[1] + r * Math.sin(g)]); } }
+      const got = []; for (const [j, a] of shown.entries()) { const [x, y] = await where(`런처 ${labels[a]}`); got.push([a, Math.round(x), Math.round(y)]);
+        if (Math.hypot(x - slots[j][0], y - slots[j][1]) > 2) fail(`창 전환 배치 ${labels[a]}: (${x.toFixed(1)}, ${y.toFixed(1)}) ≠ (${slots[j].map((v) => v.toFixed(1))})`); }
+      log("창 전환 배치", JSON.stringify(got));
+    }
     await press("런처 음악"); await page.waitForTimeout(1500); await snap("launcher-switch-music");
     await expectState("창 전환으로 음악", ["*", "1", "*", "*", "*", "*", "*"], { "활성 창": 2, "런처 열림": 0 });
   }
@@ -438,10 +544,19 @@ try {
   fail("중단: " + e.message); await snap("failed");
 } finally {
   log("작품 오류", errors.length, JSON.stringify(errors.slice(0, 8)), "막은 외부 요청", blocked);
+  const soundOffset = recordSound ? await saveSound() : null;
   await context.close(); await browser.close(); await server.close?.();
-  const vids = readdirSync(out).filter((f) => f.endsWith(".webm"));
+  const vids = readdirSync(out).filter((f) => f.endsWith(".webm") && f !== "audio.webm");
   if (vids.length) renameSync(path.join(out, vids[0]), path.join(out, "demo.webm"));
   log("video", vids.length ? "demo.webm" : "none");
+  if (vids.length && soundOffset !== null) {  // 소리 합치기: 녹음이 영상보다 늦게 시작한 만큼 뒤로
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-i", path.join(out, "demo.webm"),
+      "-itsoffset", String(Math.max(0, soundOffset)), "-i", path.join(out, "audio.webm"),
+      "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+      "-c:a", "aac", "-b:a", "128k", path.join(out, "demo-sound.mp4")]);
+    log("소리", r.status === 0 ? `demo-sound.mp4 (녹음 시작 ${soundOffset.toFixed(2)}초)` : `합치기 실패 ${String(r.stderr).slice(0, 200)}`);
+  } else if (recordSound) log("소리: 녹음된 소리 없음");
   const report = { failures, errors, blocked_requests: blocked, overflow, steps };
   writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
   log(failures.length || errors.length ? `실패 ${failures.length}, 작품 오류 ${errors.length}` : "모든 단계 통과");

@@ -1,0 +1,168 @@
+"""셸: 빨리 칠 때 글자가 늦게 나오거나 사라짐 (사용자 보고 2026-12-28, Tess 재현).
+
+보고: "터미널에서 긴 문자열이 나올 때 첫 몇 글자만 나오고 뭘 입력해야 다시 된다".
+Tess(EntryJS 4.0.22)에서 40글자를 키 사이 30ms로 치면 1초 동안 아무것도 안 보이다가 초당 약 20글자씩 늦게 나오고,
+10ms(키 반복·아주 빠른 타자)로 치면 40글자 중 8글자만 남았다.
+
+원인:
+1. 셸 출력 함수 `fcgm`은 글자마다 한 번씩 도는 반복이라(엔트리는 반복 한 바퀴마다 다음 프레임) 한 글자에도
+   여러 프레임이 걸린다. 키 대기열(430)은 키마다 이 함수를 기다리므로 초당 약 20키만 처리된다.
+2. 키 대기열은 64개까지만 받고 나머지는 버린다(`셸 키 누락 수`). 1 때문에 빨리 치면 금방 찬다.
+
+수정:
+1. `fcgm`: 받은 문자열에 특수 표시(д 줄바꿈, р CR, л 지우기, я, т 탭, г)가 하나도 없으면 반복 없이 화면 문자열 뒤에
+   한 번에 붙인다(결과는 글자마다 붙인 것과 같다: 특수 표시가 없으면 반복은 매 글자를 그대로 붙이기만 한다).
+   줄 수 맞추기·화면 새로 그리기·잠금은 그대로.
+2. 키 대기열 한도 64 → 256.
+3. 키 대기열 소비자: 이어진 보통 글자는 한 묶음(최대 64글자)으로, 이어진 지우기는 한 번에 (batch_keys).
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _window import Window  # noqa: E402
+
+ID = "v047-shell-fast-print"
+ISSUE = 0
+NATIVE_NAMES = True
+TITLE = "셸: 특수 표시 없는 출력은 한 번에, 키 대기열 256"
+
+FUNC = "fcgm"
+SPECIAL = "дрлятг"
+OLD_BOUND, NEW_BOUND = "64", "256"
+
+
+def apply(ctx):
+    from ent_patch import iter_blocks
+    b = Window(ctx).b
+    s = ctx.function(FUNC)
+    body = None
+    for th in s.threads:
+        for blk, lst, i in iter_blocks(th):
+            if blk["type"] == "repeat_basic" and lst is not None and blk["params"][0]["type"] == "length_of_string":
+                ctx.expect(body is None, "셸 출력 함수에 글자 반복이 둘 이상")
+                body, where, rep = lst, i, blk
+    ctx.expect(body is not None, "셸 출력 함수의 글자 반복이 없음")
+    param = rep["params"][0]["params"][1]
+    ctx.expect(param["type"].startswith("stringParam_"), f"반복 횟수가 문자열 인자 길이가 아님: {param['type']}")
+    # 이 반복이 특수 표시만 따로 다루는지 확인 (특수 표시가 아니면 그대로 붙임)
+    marks = sorted(blk["params"][2]["params"][0] for blk, _, _ in iter_blocks(rep["statements"][0])
+                   if blk["type"] == "boolean_basic_operator" and isinstance(blk["params"][2], dict)
+                   and blk["params"][2]["type"] == "text" and len(str(blk["params"][2]["params"][0])) == 1)
+    marks = [m for m in marks if m != "\n"]  # 화면 마지막 글자가 줄바꿈인지 보는 비교는 빼고
+    ctx.expect("".join(marks) == "".join(sorted(SPECIAL)), f"특수 표시가 다름: {marks}")
+
+    def absent(ch):
+        return b.compare(b.block("index_of_string", None, ctx.clone(param), None, b.text(ch), None), "EQUAL", b.number(0))
+    plain = absent(SPECIAL[0])
+    for ch in SPECIAL[1:]:
+        plain = b.both(plain, absent(ch))
+    fast = b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), ctx.clone(param)))
+    body[where] = b.choose(plain, [fast], [rep])
+    ctx.touch(s, "replace", rep["id"], "특수 표시 없는 문자열은 한 번에 붙임")
+
+    hits = []
+    for sc in ctx.scripts:
+        for th in sc.threads:
+            for blk, _, _ in iter_blocks(th):
+                p = blk.get("params") or []
+                if (blk["type"] == "boolean_basic_operator" and len(p) == 3 and p[1] == "LESS"
+                        and isinstance(p[0], dict) and p[0]["type"] == "length_of_list"
+                        and isinstance(p[2], dict) and str(p[2]["params"][0]) == OLD_BOUND):
+                    hits.append((sc, p[2]))
+    ctx.expect(len(hits) >= 1, "키 대기열 한도 64를 못 찾음")
+    for sc, num in hits:
+        num["params"][0] = NEW_BOUND
+        ctx.touch(sc, "set_param", num["id"], f"{OLD_BOUND} -> {NEW_BOUND}")
+
+    batch_keys(ctx, b)
+
+
+def batch_keys(ctx, b):
+    """3. 키 대기열 소비자: 맨 앞 키가 보통 글자(32–126)이고 셸이 입력을 받을 때면, 이어진 보통 글자를 한 묶음으로
+    모아 처리기와 같은 일(입력줄에 붙이고 출력)을 한 번만 한다. 키마다 처리기 신호를 기다리던 몇 프레임이 묶음당 한 번이 된다.
+    다른 키(엔터·지우기·탭 등)와 입력을 안 받을 때는 원래대로 처리기에 하나씩 보낸다."""
+    from ent_patch import iter_blocks
+    QUEUE = "셸 키 대기열"
+    keyb, shell = ctx.object("home", "셸 keyb"), ctx.object("home", "셸 shell")  # 602가 창으로 옮김
+    signal = ctx.message_id("keyboard")
+    key_var = ctx.variable("키보드 입력")["id"]
+    # 처리기의 보통 글자 갈래: 셸 문자 = 표에서 한 글자, 입력줄 += 셸 문자, fcgm(셸 문자)
+    char_set = line_set = call = None
+    for th in shell.threads:
+        for blk, lst, i in iter_blocks(th):
+            if blk["type"] == "set_variable" and blk["params"][0] == ctx.variable("셸 문자")["id"] \
+                    and isinstance(blk["params"][1], dict) and blk["params"][1]["type"] == "char_at" and lst is not None \
+                    and i + 2 < len(lst) and lst[i + 2]["type"] == "func_fcgm":
+                char_set, line_set, call = blk, lst[i + 1], lst[i + 2]
+    ctx.expect(char_set is not None, "셸 처리기의 보통 글자 갈래를 못 찾음")
+    ctx.expect(line_set["type"] == "set_variable" and line_set["params"][0] == ctx.variable("셸 입력줄")["id"],
+               "보통 글자 갈래 모양이 다름")
+
+    def char_of_first():  # 표에서 한 글자: 처리기 식에서 키보드 입력 → 대기열 맨 앞
+        expr = ctx.clone(char_set["params"][1])
+        n = 0
+        for blk, lst, i in iter_blocks([expr]):
+            for k, prm in enumerate(blk.get("params") or []):
+                if isinstance(prm, dict) and prm["type"] == "get_variable" and prm["params"][0] == key_var:
+                    blk["params"][k] = b.item(QUEUE, 1); n += 1  # noqa: E702
+        ctx.expect(n == 1, f"글자 표 식에 키보드 입력이 {n}번")
+        return expr
+
+    printable = lambda: b.both(b.compare(b.item(QUEUE, 1), "GREATER_OR_EQUAL", 32),  # noqa: E731
+                               b.compare(b.item(QUEUE, 1), "LESS_OR_EQUAL", 126))
+    accepting = lambda: b.both(b.both(b.state("셸 활성화", 1), b.state("타자기 모드", 0)),  # noqa: E731
+                               b.state("셸 명령 잠금", 0))
+    from _window import VAR_TEMPLATE
+    for name, value in (("셸 키 묶음", ""), ("셸 키 묶는 중", 0)):
+        ctx.add_variable(VAR_TEMPLATE, name, value)
+    collect = [b.set("셸 키 묶음", ""), b.set("셸 키 묶는 중", 1),
+               b.block("repeat_while_true", b.state("셸 키 묶는 중", 1), "while", None, bodies=([
+                   b.choose(b.compare(b.size(QUEUE), "GREATER", 0),  # 빈 리스트의 1번을 읽지 않게 갈래로
+                            [b.choose(printable(),
+                                      [b.set("셸 키 묶음", b.join(b.get("셸 키 묶음"), char_of_first())), b.delete(QUEUE, 1),
+                                       b.guard(b.compare(b.length(b.get("셸 키 묶음")), "GREATER", 63),
+                                               b.set("셸 키 묶는 중", 0))],
+                                      [b.set("셸 키 묶는 중", 0)])],
+                            [b.set("셸 키 묶는 중", 0)])],)),
+               b.set("셸 문자", b.get("셸 키 묶음")), ctx.clone(line_set), ctx.clone(call)]
+    # 소비자: 처리기 신호를 기다리는 무한 반복 (창으로 옮길 때 신호·반복 조건이 바뀌었을 수 있어 모양으로 찾는다)
+    loops = [(th, blk) for th in keyb.threads for blk, _, _ in iter_blocks(th)
+             if blk["type"] in ("repeat_inf", "repeat_while_true") and blk.get("statements")
+             and any(x["type"] == "message_cast_wait" and x["params"][0] == signal for x in blk["statements"][0])]
+    ctx.expect(len(loops) == 1, f"키 대기열 소비자가 {len(loops)}개")
+    consumers = [loops[0][0]]
+    loop = loops[0][1]
+    body = loop["statements"][0]
+    kinds = [x["type"] for x in body]
+    ctx.expect(kinds == ["wait_until_true", "set_variable", "remove_value_from_list", "message_cast_wait"]
+               and body[3]["params"][0] == signal, f"소비자 모양이 다름: {kinds}")
+    # 지우기(8)도 이어진 것을 모아 한 번에: 처리기는 입력줄이 있으면 끝 글자 하나를 빼고 fcgm("ля")로 화면 끝 글자
+    # (줄바꿈이 아니면) 하나를 지운다. 입력줄은 화면의 마지막 줄 끝이므로 k = min(n, 입력줄 길이)만큼 둘 다 줄이면 같다.
+    for name, value in (("셸 지우기 수", 0),):
+        ctx.add_variable(VAR_TEMPLATE, name, value)
+    is_bs = lambda: b.compare(b.item(QUEUE, 1), "EQUAL", 8)  # noqa: E731
+    cut = lambda var, k: b.choose(  # noqa: E731
+        b.compare(b.calc(b.length(b.get(var)), "MINUS", k()), "LESS", 1), [b.set(var, "")],
+        [b.set(var, b.block("substring", None, b.get(var), None, b.number(1), None,
+                            b.calc(b.length(b.get(var)), "MINUS", k()), None))])
+    k = lambda: b.get("셸 지우기 수")  # noqa: E731
+    erase = [b.set("셸 지우기 수", 0), b.set("셸 키 묶는 중", 1),
+             b.block("repeat_while_true", b.state("셸 키 묶는 중", 1), "while", None, bodies=([
+                 b.choose(b.compare(b.size(QUEUE), "GREATER", 0),
+                          [b.choose(is_bs(), [b.change("셸 지우기 수", 1), b.delete(QUEUE, 1)],
+                                    # 지우기 키는 8 다음 127을 넣는다(430). 처리기에서 127은 하는 일이 없다
+                                    [b.choose(b.compare(b.item(QUEUE, 1), "EQUAL", 127), [b.delete(QUEUE, 1)],
+                                              [b.set("셸 키 묶는 중", 0)])])],
+                          [b.set("셸 키 묶는 중", 0)])],)),
+             b.guard(b.compare(k(), "GREATER", b.length(b.get("셸 입력줄"))),
+                     b.set("셸 지우기 수", b.length(b.get("셸 입력줄")))),
+             b.guard(b.compare(k(), "GREATER", 0),
+                     b.block("wait_until_true", b.state("셸 출력 잠금", 0), None), b.set("셸 출력 잠금", 1),
+                     cut("셸 입력줄", k), cut("셸 화면 문자열", k),
+                     b.block("message_cast", ctx.message_id("shellRefr"), None), b.set("셸 출력 잠금", 0))]
+    one = body[1:]
+    body[1:] = [b.choose(b.both(printable(), accepting()), collect,
+                         [b.choose(b.both(is_bs(), accepting()), erase, one)])]
+    ctx.touch(keyb, "replace", consumers[0][0]["id"], "보통 글자는 묶어서 한 번에")

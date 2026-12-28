@@ -108,7 +108,10 @@ def apply(ctx):
     # 시각 글: 잠금 화면 시계와 같은 규칙(0시 = 오전 12, 12시 = 오후 12). 분이 10 미만이면 앞에 0. 변수 없이 갈래로 바로 쓴다.
     def clock_body():
         lt10 = lambda: b.compare(date("MINUTE"), "LESS", num(10))  # noqa: E731
-        return [b.choose(lt10(), [write_time(True)], [write_time(False)])]
+        h24 = lambda pad: write(b.join(date("HOUR"), b.join(text(":0" if pad else ":"), date("MINUTE"))))  # noqa: E731
+        return [b.choose(b.state("시계 24시간", 1),  # 설정 › 24시간 시계 (619)
+                         [b.choose(lt10(), [h24(True)], [h24(False)])],
+                         [b.choose(lt10(), [write_time(True)], [write_time(False)])])]
 
     def write_time(pad):
         mm = lambda: b.join(text(":0"), date("MINUTE")) if pad else b.join(text(":"), date("MINUTE"))  # noqa: E731

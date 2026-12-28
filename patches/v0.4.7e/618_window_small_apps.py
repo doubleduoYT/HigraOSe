@@ -167,10 +167,11 @@ def apply(ctx):
     def clock_text():
         h = lambda: date("HOUR")  # noqa: E731
         h12 = lambda: calc(mod(calc(h(), "PLUS", num(11)), 12), "PLUS", num(1))  # noqa: E731
-        tail = lambda: join(join(join(join(h12(), text(":")), pad2(lambda: date("MINUTE"))), text(":")),  # noqa: E731
+        tail = lambda hour=h12: join(join(join(join(hour(), text(":")), pad2(lambda: date("MINUTE"))), text(":")),  # noqa: E731
                             pad2(lambda: date("SECOND")))
-        return b.choose(b.compare(h(), "LESS", num(12)), [write(join(text("오전 "), tail()))],
-                        [write(join(text("오후 "), tail()))])
+        return b.choose(b.state("시계 24시간", 1), [write(tail(h))],  # 설정 › 24시간 시계 (619)
+                        [b.choose(b.compare(h(), "LESS", num(12)), [write(join(text("오전 "), tail()))],
+                                  [write(join(text("오후 "), tail()))])])
 
     sw = lambda: calc(b.get("스톱워치 누적"), "PLUS",  # noqa: E731
                       calc(b.get("스톱워치 상태"), "MULTI", calc(now(), "MINUS", b.get("스톱워치 시작"))))

@@ -24,6 +24,7 @@ ID = "v047-window-widgets"
 ISSUE = 0
 NATIVE_NAMES = True
 TITLE = "창 UI: 홈 위젯(시계·날씨), 새 설정 창(예전 런처 화면 지움)"
+SETTINGS_VARS = {"시계 24시간": 0, "애니 켜짐": 1}
 OLD_LAUNCHER = ("opclAnim4", "longDock", "bg3", "backButton4")       # more: 예전 런처 화면 (지움)
 ICON_SOURCES = {"musicIcon": "아이콘 원본 음악", "HGAIIcon": "아이콘 원본 HGAI"}  # 런처(614)가 아이콘 그림으로 복제
 
@@ -44,6 +45,8 @@ def apply(ctx):
     for name in ("날씨 최저", "날씨 최고", "날씨 하늘"):
         ctx.add_variable(VAR_TEMPLATE, name, 0)
     ctx.add_variable(VAR_TEMPLATE, "위젯 켜짐", 1)
+    for name, value in SETTINGS_VARS.items():  # 설정 창의 다른 항목 (616·618·619 시계, 621 애니메이션이 읽는다)
+        ctx.add_variable(VAR_TEMPLATE, name, value)
     exp = ctx.project.setdefault("expansionBlocks", [])
     if "weather" not in exp:
         exp.append("weather")
@@ -103,10 +106,11 @@ def apply(ctx):
     # 시계: 오전/오후 h:mm (잠금 화면·트레이와 같은 규칙), M월 D일 요일
     h = lambda: date("HOUR")  # noqa: E731
     h12 = lambda: calc(mod(calc(h(), "PLUS", num(11)), 12), "PLUS", num(1))  # noqa: E731
-    tail = lambda: join(join(h12(), text(":")), pad2(lambda: date("MINUTE")))  # noqa: E731
+    tail = lambda hour=h12: join(join(hour(), text(":")), pad2(lambda: date("MINUTE")))  # noqa: E731
     ctx.add_thread(clock, [start(), forever(
-        b.choose(b.compare(h(), "LESS", num(12)), [write(join(text("오전 "), tail()))],
-                 [write(join(text("오후 "), tail()))]), wait(0.5))])
+        b.choose(b.state("시계 24시간", 1), [write(tail(h))],  # 설정 › 24시간 시계
+                 [b.choose(b.compare(h(), "LESS", num(12)), [write(join(text("오전 "), tail()))],
+                           [write(join(text("오후 "), tail()))])]), wait(0.5))])
     weekday = lambda: char(text(WEEK), calc(date("DAY_OF_WEEK"), "PLUS", num(1)))  # noqa: E731
     ctx.add_thread(day, [start(), forever(
         write(join(join(join(join(join(date("MONTH"), text("월 ")), date("DAY")), text("일 ")), weekday()),
@@ -170,8 +174,20 @@ def apply(ctx):
                    colour=DIM, bold=False)
     # 바탕색 바꾸기 블록(이 작품에 아직 없음): text_change_bg_color(text_color("#색")) (EntryJS 4.0.22 정의와 같음)
     bg = lambda colour: raw("text_change_bg_color", raw("text_color", colour[:7]), None)  # noqa: E731
-    ctx.add_thread(switch, [b.block("when_object_click", None),
-                            b.set("위젯 켜짐", calc(num(1), "MINUS", b.get("위젯 켜짐")))])
-    ctx.add_thread(switch, [start(), forever(
-        b.choose(b.state("위젯 켜짐", 1), [write(text("● 켜짐")), bg(WD["switch_on"])],
-                 [write(text("○ 꺼짐")), bg(WD["switch_off"])]), wait(0.1))])
+    def wire(switch, var):
+        ctx.add_thread(switch, [b.block("when_object_click", None),
+                                b.set(var, calc(num(1), "MINUS", b.get(var)))])
+        ctx.add_thread(switch, [start(), forever(
+            b.choose(b.state(var, 1), [write(text("● 켜짐")), bg(WD["switch_on"])],
+                     [write(text("○ 꺼짐")), bg(WD["switch_off"])]), wait(0.1))])
+    wire(switch, "위젯 켜짐")
+    # 다른 항목: 한 줄에 이름·스위치, 아래 설명 (줄 간격 ROW)
+    ROW = 58
+    for i, (key, title, var, desc) in enumerate([
+            ("시계 형식", "24시간 시계", "시계 24시간", "트레이·위젯·시계 앱의 시각을 13:05처럼 보여요"),
+            ("애니", "애니메이션", "애니 켜짐", "창을 열고 닫고 줄일 때 움직이는 효과를 켜거나 꺼요")], 1):
+        y = ly - ROW * i
+        textbox("more", f"{key} 이름", lx, y, 130, 24, title, 18)
+        sw_ = textbox("more", f"{key} 스위치", sx, sy - ROW * i, sw, sh, "● 켜짐", 16, bg=WD["switch_on"])
+        textbox("more", f"{key} 설명", 0, y - 30, 400, 18, desc, 12, colour=DIM, bold=False)
+        wire(sw_, var)

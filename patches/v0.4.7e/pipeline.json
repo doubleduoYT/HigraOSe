@@ -28,7 +28,8 @@
         "v047-boot-entrybot-bad-repeat",
         "v047-welcome-guest-greeting",
         "v047-shell-scene-targets",
-        "v047-restore-music-service"
+        "v047-restore-music-service",
+        "v047-boot-loading-bar"
       ]
     },
     {
@@ -183,7 +184,9 @@
         "v047-window-round-fit",
         "v047-window-system-tray",
         "v047-window-maximize",
-        "v047-window-motion"
+        "v047-window-motion",
+        "v047-window-anim-toggle",
+        "v047-shell-fast-print"
       ],
       "requires": [
         "fixes",

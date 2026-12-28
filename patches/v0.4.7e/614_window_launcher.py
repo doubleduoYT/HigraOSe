@@ -49,6 +49,19 @@ SPRITE_TEMPLATE = ("home", "0001_0.png9")  # 그림을 바꿔 쓸 숨은 스프�
 FRONTS = ("런처 앞으로", "런처 앞으로 2", "런처 앞으로 3", "런처 앞으로 4", "런처 앞으로 5")  # 무지개 → 판 → 바탕 → 아이콘 → 버튼
 
 
+def layout(k: int) -> list:
+    """보이는 단추가 k개일 때 j번째(0부터) 자리. 안쪽 호부터 그 호의 칸 수만큼 채우고, 호마다 채운 개수로 90°를 고르게
+    나눈다. k = 전체 앱 수면 ring_positions()와 같다 (전체 메뉴도 같은 표를 쓴다)."""
+    out, left = [], k
+    for r, apps in RINGS:
+        c = min(left, len(apps))
+        left -= c
+        for i in range(c):
+            ang = math.radians(90 - 90 / c * (i + 0.5))
+            out.append((round(CX + r * math.cos(ang), 2), round(CY + r * math.sin(ang), 2)))
+    return out
+
+
 def ring_positions() -> dict:
     """앱 번호 → (x, y). 호마다 90°를 앱 수로 나눠 각 칸 가운데, 위(90°)에서부터."""
     pos = {}
@@ -78,9 +91,9 @@ APPS = [
 def apply(ctx):
     w = Window(ctx)
     b = w.b
-    for name in ("런처 열림", "런처 움직임", "런처 길게", "런처 전환"):
+    for name in ("런처 열림", "런처 움직임", "런처 길게", "런처 전환", "런처 수", "런처 번호"):
         ctx.add_variable(VAR_TEMPLATE, name, 0)
-    for name in ("런처 열기", "런처 닫기") + FRONTS:
+    for name in ("런처 열기", "런처 닫기", "런처 배치", "런처 따라가기") + FRONTS:
         ctx.add_message(name)
     mid = ctx.message_id
     on = lambda name: b.block("when_message_cast", None, mid(name))  # noqa: E731
@@ -113,6 +126,19 @@ def apply(ctx):
         return [b.set("런처 움직임", 1), b.set("런처 열림", 0), cast_wait("런처 닫기"), b.set("런처 움직임", 0)]
 
     pos = ring_positions()
+    # 단추 자리 (사용자 요청 2026-12-28): 창 전환 메뉴에서는 보이는 단추만 안쪽 호부터 차례로 깔끔하게. 자리는 리스트
+    # `런처 x/y`(앱 번호 차례)에 두고, `런처 배치`가 열 때마다 정한다. 단추는 그 자리로 미끄러져 간다.
+    n_apps = len(APPS)
+    order = [a for _, apps in RINGS for a in apps]
+    ctx.expect(layout(n_apps) == [pos[a] for a in order], "전체 메뉴 배치표가 원래 자리와 다름")
+    from _window import LIST_TEMPLATE
+    ctx.add_list(LIST_TEMPLATE, "런처 x", [pos[a][0] for a in range(1, n_apps + 1)])
+    ctx.add_list(LIST_TEMPLATE, "런처 y", [pos[a][1] for a in range(1, n_apps + 1)])
+    table = [layout(k)[j] if j < k else (0, 0) for k in range(1, n_apps + 1) for j in range(n_apps)]
+    ctx.add_list(LIST_TEMPLATE, "런처 배치 x", [x for x, _ in table])
+    ctx.add_list(LIST_TEMPLATE, "런처 배치 y", [y for _, y in table])
+    tx = lambda app: b.item("런처 x", num(app))  # noqa: E731
+    ty = lambda app, dy=0: b.item("런처 y", num(app)) if not dy else b.calc(b.item("런처 y", num(app)), "PLUS", num(dy))  # noqa: E731
     for app, label, src, how in APPS:
         x, y = pos[app]
         back = picture_sprite(f"런처 {label} 바탕", "launcher_circle", x, y)
@@ -127,6 +153,7 @@ def apply(ctx):
         dy = y - CIRCLE / 2 + 4
         dot = picture_sprite(f"런처 {label} 점", "dock_dot", x, dy)
         parts.append((dot, x, dy, THEME["dock_dot"]["size"], 1, 3, -app))
+        dot_offset = round(dy - y, 2)
         def opening(app=app, how=how):
             return [b.set("lastApp", how[0]), b.block("message_cast", mid(how[1]), None)] if how \
                 else [w.cast("창 열기", app)]
@@ -138,11 +165,27 @@ def apply(ctx):
     size = lambda: b.block("coordinate_object", None, "self", None, "size")  # noqa: E731
     calc = b.calc
 
-    def spread(x, y, full):
-        """크기 비율(지금 크기 / 목표)만큼 모서리에서 제자리 쪽으로."""
+    def where(x, y, app):
+        """목표 자리 블록 (x, y): 앱 단추는 `런처 x/y`, 표시점은 그 아래, 판·무지개는 고정."""
+        if app is None:
+            return (lambda: num(x)), (lambda: num(y))
+        if app > 0:
+            return (lambda: tx(app)), (lambda: ty(app))
+        return (lambda: tx(-app)), (lambda: ty(-app, dot_offset))
+
+    def spread(gx, gy, full):
+        """크기 비율(지금 크기 / 목표)만큼 모서리에서 제자리 쪽으로. gx·gy: 숫자 또는 블록을 만드는 함수."""
+        if not callable(gx):
+            gx, gy = (lambda v=gx: num(v)), (lambda v=gy: num(v))
         ratio = lambda: calc(size(), "DIVIDE", num(full))  # noqa: E731  (블록은 한 번씩만 쓴다: ID 중복 금지)
-        return b.block("locate_xy", calc(num(CX), "PLUS", calc(num(round(x - CX, 2)), "MULTI", ratio())),
-                       calc(num(CY), "PLUS", calc(num(round(y - CY, 2)), "MULTI", ratio())), None)
+        return b.block("locate_xy", calc(num(CX), "PLUS", calc(calc(gx(), "MINUS", num(CX)), "MULTI", ratio())),
+                       calc(num(CY), "PLUS", calc(calc(gy(), "MINUS", num(CY)), "MULTI", ratio())), None)
+
+    def glide(gx, gy):
+        """열려 있는 동안 자리가 바뀌면(창 전환 메뉴에서 창이 닫히는 등) 새 자리로 미끄러진다."""
+        me = lambda p: b.block("coordinate_object", None, "self", None, p)  # noqa: E731
+        return b.block("locate_xy", calc(me("x"), "PLUS", calc(calc(gx(), "MINUS", me("x")), "DIVIDE", num(4))),
+                       calc(me("y"), "PLUS", calc(calc(gy(), "MINUS", me("y")), "DIVIDE", num(4))), None)
 
     for rank, name in enumerate(FRONTS[:-1]):  # 앞으로 신호가 차례로 이어진다 (첫 부품이 다음 신호를 보냄)
         first = next(p[0] for p in parts if p[5] == rank)
@@ -152,12 +195,19 @@ def apply(ctx):
                 ctx.add_thread(sc, [on(name), w.front()])
     closed = lambda app: b.compare(b.item("창 열림", num(app)), "EQUAL", num(0))  # noqa: E731
     for sc, x, y, full, start, rank, app in parts:
+        gx, gy = where(x, y, app)
         # 스프라이트만: 시작 크기(판·무지개는 로고 크기)에서 목표 크기로 감속하며 (매 단계 남은 차이의 1/EASE)
-        grow = [b.block("set_scale_size", num(start), None), spread(x, y, full), b.block("show", None),
+        grow = [b.block("set_scale_size", num(start), None), spread(gx, gy, full), b.block("show", None),
                 b.block("repeat_basic", num(OPEN_STEPS), None, bodies=([
                     b.block("change_scale_size", calc(calc(num(full), "MINUS", size()), "DIVIDE", num(EASE)), None),
-                    spread(x, y, full)],)),
-                b.block("set_scale_size", num(full), None), b.block("locate_xy", num(x), num(y), None)]
+                    spread(gx, gy, full)],)),
+                b.block("set_scale_size", num(full), None), b.block("locate_xy", gx(), gy(), None)]
+        if app is not None:  # 열려 있는 동안 자리를 따라간다 (닫히면 끝)
+            a_ = abs(app)
+            follow = b.block("repeat_while_true", b.both(b.state("런처 열림", 1), b.state("런처 움직임", 0)), "while", None,
+                             bodies=([b.guard(b.both(b.state("런처 전환", 1), closed(a_)), b.block("hide", None)),
+                                      glide(gx, gy)],))
+            ctx.add_thread(sc, [on("런처 따라가기"), follow])  # 열기(기다리는 신호)와 따로: 끝나지 않는 반복이라
         if app is None:
             body = grow
         elif app > 0:  # 앱 단추: 창 전환(길게 누르기)이면 열린 창의 단추만
@@ -172,9 +222,9 @@ def apply(ctx):
         ctx.add_thread(sc, [on("런처 닫기"),
                             b.block("repeat_basic", num(CLOSE_STEPS), None, bodies=([
                                 b.block("change_scale_size", calc(num(0), "MINUS", calc(size(), "DIVIDE", num(CLOSE_EASE))), None),
-                                spread(x, y, full)],)),
+                                spread(gx, gy, full)],)),
                             b.block("hide", None), b.block("set_scale_size", num(full), None),
-                            b.block("locate_xy", num(x), num(y), None)])
+                            b.block("locate_xy", gx(), gy(), None)])
 
     # ---- 버튼: HG 로고 ----
     # 그리기 순서: 독 바로 앞. 순서를 안 주면 장면 맨 뒤(배경 뒤)에 들어가 첫 창이 열리기 전까지 안 보였다
@@ -199,8 +249,23 @@ def apply(ctx):
                 bodies=([b.block("add_effect_amount", "transparency", num(step), None)],))]
     ctx.add_thread(rainbow, [on("런처 열기")] + fade(OPEN_STEPS, 0, round(100 / OPEN_STEPS, 2)))
     ctx.add_thread(rainbow, [on("런처 닫기")] + fade(CLOSE_STEPS, 100, round(-100 / CLOSE_STEPS, 2)))
+    # 배치: 보이는 단추(전체 메뉴면 모두, 창 전환이면 열린 창) 수 k를 세고, 안쪽 호부터 차례로 표의 k번째 줄 자리를 준다.
+    # 보이지 않는 단추는 자리를 그대로 둔다(다음에 보일 때 거기서 미끄러져 온다).
+    shown = lambda app: b.either(b.state("런처 전환", 0), b.compare(b.item("창 열림", num(app)), "NOT_EQUAL", num(0)))  # noqa: E731
+    lay = [b.set("런처 수", 0)] + [b.guard(shown(a), b.change("런처 수", 1)) for a in order]
+    lay += [b.set("런처 번호", 0)]
+    idx = lambda: calc(calc(calc(b.get("런처 수"), "MINUS", num(1)), "MULTI", num(n_apps)), "PLUS", b.get("런처 번호"))  # noqa: E731
+    for a in order:
+        lay.append(b.guard(shown(a), b.change("런처 번호", 1),
+                           b.update("런처 x", num(a), b.item("런처 배치 x", idx())),
+                           b.update("런처 y", num(a), b.item("런처 배치 y", idx()))))
+    ctx.add_thread(btn, [on("런처 배치")] + lay)
+    # 창 전환 메뉴가 열려 있는 동안 창이 닫히면(예: 타이머·다른 입력) 다시 배치한다 → 단추가 미끄러져 빈자리를 채운다
+    ctx.add_thread(btn, [on("런처 따라가기"), b.block("repeat_while_true", b.state("런처 열림", 1), "while", None, bodies=([
+        b.guard(b.state("런처 전환", 1), cast_wait("런처 배치")), b.block("wait_second", num(0.3), None)],))])
     open_seq = lambda switch: [b.set("런처 움직임", 1), b.set("런처 전환", switch), b.set("런처 열림", 1),  # noqa: E731
-                               cast_wait("런처 앞으로"), cast_wait("런처 열기"), b.set("런처 움직임", 0)]
+                               cast_wait("런처 배치"), cast_wait("런처 앞으로"), cast_wait("런처 열기"), b.set("런처 움직임", 0),
+                               b.block("message_cast", mid("런처 따라가기"), None)]
     toggle = [b.choose(b.state("런처 길게", 1), [b.set("런처 길게", 0)],  # 길게 누른 뒤 떼기는 무시
                        [b.guard(b.state("런처 움직임", 0),
                                 b.choose(b.state("런처 열림", 0), open_seq(0),
