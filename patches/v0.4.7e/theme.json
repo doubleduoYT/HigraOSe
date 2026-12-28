@@ -17,7 +17,8 @@
     "min_offset": 32,
     "close_offset": 10,
     "fullscreen_close": [228, 123],
-    "colors": {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e5484d", "min": "#5a6b86"}
+    "colors": {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e5484d", "min": "#5a6b86"},
+    "rounded": {"apps": [1], "radius": 8, "border": "#33496b", "button_inset": 6}
   },
   "animation": {"open_steps": 18, "close_steps": 16, "out_steps": 5, "ease": 4, "open_fade": 40},
   "dock": {"scale": 0.42, "y": -113},

@@ -59,6 +59,30 @@ class ThemeTest(unittest.TestCase):
                 W.load_theme(path)
 
 
+class RoundedFrameTest(unittest.TestCase):
+    def test_pictures_match_theme(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow 없음")
+        import subprocess
+        build = ROOT / "assets" / "window-round" / "build.py"
+        result = subprocess.run([sys.executable, str(build), "--check"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_manifest_covers_rounded_apps(self):
+        theme = W.load_theme()
+        rounded = theme["window"].get("rounded", {})
+        pictures = json.loads(W.ROUND_MANIFEST.read_text(encoding="utf-8"))["pictures"]
+        for app in rounded.get("apps", []):
+            with self.subTest(app=app):
+                self.assertIn(app, W.APPS)
+                spec = pictures[f"frame_{app}"]
+                w, h = 2 * (240 * W.FLOAT[app][2] + 2), 2 * (135 * W.FLOAT[app][2] + 2) + W.TITLE_H
+                self.assertEqual((spec["width"], spec["height"]), (round(2 * w), round(2 * h)))
+        self.assertLess(rounded.get("button_inset", 0) + theme["window"]["close_offset"] + 10, 60)
+
+
 class CompareTest(unittest.TestCase):
     def test_threshold(self):
         try:

@@ -1,0 +1,75 @@
+"""둥근 창 틀 그림을 theme.json에서 만든다 (docs/THEME.md, WINDOW_SPEC §22).
+
+앱마다 창 크기가 정해져 있으므로(theme `window.float`), 늘리면 모서리가 찌그러지는 대신 앱별로 정확한 크기의
+그림을 만든다: 제목 표시줄 띠 + 본문, 네 모서리 둥글게, 테두리 한 줄. 무대 1단위 = 그림 2픽셀.
+theme.json을 바꾸면 `python3 assets/window-round/build.py`로 다시 만들고, `--check`로 커밋한 파일과 같은지 본다.
+"""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parent
+THEME = HERE.parents[1] / "patches" / "v0.4.7e" / "theme.json"
+PX = 2  # 무대 1단위당 픽셀
+
+
+def frame_size(theme: dict, app: str) -> tuple[float, float]:
+    """창 틀(제목 표시줄 포함)의 무대 크기. _window.Frame과 같은 식."""
+    k = theme["window"]["float"][app][2]
+    return 2 * (240 * k + 2), 2 * (135 * k + 2) + theme["window"]["title_h"]
+
+
+def frame_image(theme: dict, app: str) -> Image.Image:
+    win, rnd = theme["window"], theme["window"]["rounded"]
+    w, h = frame_size(theme, app)
+    W, H, r, t = round(w * PX), round(h * PX), rnd["radius"] * PX, win["title_h"] * PX
+    mask = Image.new("L", (W, H))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), r, fill=255)
+    color = Image.new("RGBA", (W, H), win["colors"]["body"])
+    ImageDraw.Draw(color).rectangle((0, 0, W - 1, t - 1), fill=win["colors"]["title"])
+    image = Image.new("RGBA", (W, H))
+    image.paste(color, (0, 0), mask)
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, W - 1, H - 1), r, outline=rnd["border"], width=PX)
+    return image
+
+
+def outputs(theme: dict):
+    manifest = {}
+    for app in theme["window"]["rounded"]["apps"]:
+        name = f"frame_{app}"
+        encoded = io.BytesIO()
+        frame_image(theme, str(app)).save(encoded, format="PNG", compress_level=9)
+        data = encoded.getvalue()
+        digest = hashlib.sha256(data).hexdigest()
+        image = Image.open(io.BytesIO(data))
+        manifest[name] = {"source": name + ".png", "filename": digest[:32], "sha256": digest, "bytes": len(data),
+                          "width": image.width, "height": image.height}
+        yield name + ".png", data
+    yield "manifest.json", (json.dumps({"pictures": manifest}, indent=2) + "\n").encode("utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="커밋한 PNG·manifest가 theme.json과 맞는지 확인")
+    args = parser.parse_args()
+    theme = json.loads(THEME.read_text(encoding="utf-8"))
+    wanted = dict(outputs(theme))
+    if args.check:
+        stale = [n for n, data in wanted.items() if not (HERE / n).is_file() or (HERE / n).read_bytes() != data]
+        extra = [p.name for p in HERE.glob("frame_*.png") if p.name not in wanted]
+        if stale or extra:
+            parser.exit(1, f"theme.json과 다름: {stale + extra}. build.py로 다시 만드세요\n")
+        return
+    for p in HERE.glob("frame_*.png"):
+        if p.name not in wanted:
+            p.unlink()
+    for name, data in wanted.items():
+        (HERE / name).write_bytes(data)
+
+
+if __name__ == "__main__":
+    main()

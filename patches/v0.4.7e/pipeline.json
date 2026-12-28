@@ -189,7 +189,8 @@
         "system",
         "input",
         "ui"
-      ]
+      ],
+      "pictures": "assets/window-round/manifest.json"
     },
     {
       "name": "window_cleanup",

@@ -35,6 +35,7 @@ const errors = [];      // 작품 오류 (실패로 셈)
 let blocked = 0;        // 막은 외부 요청 때문의 "Failed to load resource" (실패 아님)
 const failures = [];    // 기대와 다른 단계
 const steps = [];       // 화면마다 상태 (report.json)
+const overflow = [];    // 창 틀 밖으로 나간 앱 부품 (HIGRA_STRICT_BOUNDS=1이면 실패로 셈)
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 page.on("console", (e) => {
   const text = e.text();
@@ -89,6 +90,46 @@ try {
     launcher: await value("런처 열림"),
   });
   // 기대 상태 확인: 창 열림 리스트(문자 7개, "*"는 아무 값)와 변수
+  // 창 경계 검사: 앱 a의 보이는 부품(복제본 포함)이 창 틀(본문 + 제목 표시줄) 밖으로 margin보다 더 나갔는지.
+  // 엔트리는 창 밖을 잘라 그릴 수 없으므로 넘침은 그대로 보인다(WINDOW_SPEC §22). 좌표는 무대 단위, 회전은 무시.
+  const PREFIX = { 1: "셸 ", 2: "음악 ", 3: "전화 ", 4: "문자 ", 5: "HGAI ", 6: "설정 ", 7: "전원 " };
+  async function checkBounds(a, label, margin = 2) {
+    const ids = project.objects.filter((o) => o.scene === sceneId("home") && o.name.startsWith(PREFIX[a])).map((o) => [o.id, o.name]);
+    const frame = [obj(`창 본문 ${a}`), obj(`창 제목 ${a}`)];
+    const found = await page.evaluate(({ ids, frame, margin }) => {
+      const rect = (e) => {
+        const sx = Math.abs(e.scaleX), sy = Math.abs(e.scaleY);
+        // 글상자는 가운데가 기준점(엔티티 regX는 0으로 나옴), 스프라이트는 regX·regY(모양 픽셀)
+        const textbox = e.type === "textBox";
+        const left = e.x - (textbox ? e.width / 2 : e.regX) * sx, top = e.y + (textbox ? e.height / 2 : e.regY) * sy;
+        return { left, right: left + e.width * sx, top, bottom: top - e.height * sy };
+      };
+      const fr = frame.map((id) => rect(Entry.container.getObject(id).entity));
+      const box = { left: Math.min(...fr.map((r) => r.left)), right: Math.max(...fr.map((r) => r.right)),
+        top: Math.max(...fr.map((r) => r.top)), bottom: Math.min(...fr.map((r) => r.bottom)) };
+      const out = [];
+      for (const [id, name] of ids) {
+        const object = Entry.container.getObject(id);
+        for (const e of [object.entity, ...(object.clonedEntities ?? [])]) {
+          if (!e.getVisible() || e.width === 0 || (e.effect && e.effect.alpha <= 0.01)) continue;  // 숨김·완전 투명은 뺌
+          const r = rect(e);
+          const by = { left: box.left - r.left, right: r.right - box.right, top: r.top - box.top, bottom: box.bottom - r.bottom };
+          const worst = Math.max(...Object.values(by));
+          if (worst > margin) out.push({ name, by: Object.fromEntries(Object.entries(by).filter(([, v]) => v > margin).map(([k, v]) => [k, Math.round(v)])) });
+        }
+      }
+      return out;
+    }, { ids, frame, margin });
+    const seen = new Set();
+    for (const f of found) {
+      const key = f.name + JSON.stringify(f.by);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      overflow.push({ step: label, app: a, ...f });
+      if (process.env.HIGRA_STRICT_BOUNDS === "1") fail(`${label}: ${f.name} 창 밖 ${JSON.stringify(f.by)}`);
+    }
+    if (found.length) log(`창 경계: ${label} 창 ${a} 밖으로 나간 부품 ${seen.size}개`);
+  }
   async function expectState(label, windows, vars = {}) {
     const st = await stateOf();
     windows.forEach((w, i) => { if (w !== "*" && st.windows[i] !== w) fail(`${label}: 창 ${i + 1} = ${st.windows[i]} (기대 ${w})`); });
@@ -142,35 +183,35 @@ try {
   { const box = await canvas.boundingBox(); if (!box || Math.round(box.width) !== 960) fail(`무대 너비 ${box?.width} (기대 960: 디버그 창 등으로 줄어듦)`); }
 
   // 셸 창
-  await press("shellIcon"); await page.waitForTimeout(120); await snap("shell-opening"); await waitOpen(1); await page.waitForTimeout(1500); await snap("shell-open");
+  await press("shellIcon"); await page.waitForTimeout(120); await snap("shell-opening"); await waitOpen(1); await page.waitForTimeout(1500); await snap("shell-open"); await checkBounds(1, "shell-open");
   for (const [cmd, t] of [["help", 9000], ["neofetch", 7000]]) { await page.keyboard.type(cmd, { delay: 70 }); await page.keyboard.press("Enter"); await page.waitForTimeout(t); }
-  await snap("shell-typed");
+  await snap("shell-typed"); await checkBounds(1, "shell-typed");
   // 제목 표시줄 끌기
   { const [x, y] = await where("창 제목 1"); const [px, py] = await toPage(x, y); const [qx, qy] = await toPage(x - 40, y - 10);
     await page.mouse.move(px, py); await page.mouse.down(); await page.mouse.move(qx, qy, { steps: 25 }); await page.waitForTimeout(300); await page.mouse.up();
     await page.waitForTimeout(800); await snap("shell-dragged"); log("drag shell"); }
 
   // 전화 창 (셸 위로)
-  await press("callIcon"); await waitOpen(3); await page.waitForTimeout(1500); await snap("phone-open");
+  await press("callIcon"); await waitOpen(3); await page.waitForTimeout(1500); await snap("phone-open"); await checkBounds(3, "phone-open");
   await press("전화 탭 키패드").catch((e) => fail(e.message)); await page.waitForTimeout(800); await snap("phone-keypad");
   // 셸 창 본문을 눌러 앞으로
   await press("창 본문 1", -150, 60).catch((e) => fail(e.message)); await page.waitForTimeout(1500); await snap("shell-front");
   // 문자 창
-  await press("mesgIcon"); await waitOpen(4); await page.waitForTimeout(1500); await snap("messages-open");
+  await press("mesgIcon"); await waitOpen(4); await page.waitForTimeout(1500); await snap("messages-open"); await checkBounds(4, "messages-open");
   // 최소화·닫기
   await press("창 최소화 4"); await waitOpen(4, 2); await page.waitForTimeout(800); await snap("messages-minimized");
   await press("창 닫기 3"); await waitOpen(3, 0); await page.waitForTimeout(1200); await snap("phone-closed");
   // 설정 → 음악
-  await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(2200); await snap("settings-open");
-  await press("설정 musicIcon").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open");
+  await press("moreIcon"); await waitOpen(6); await page.waitForTimeout(2200); await snap("settings-open"); await checkBounds(6, "settings-open");
+  await press("설정 musicIcon").catch((e) => fail(e.message)); await waitOpen(2); await page.waitForTimeout(2500); await snap("music-open"); await checkBounds(2, "music-open");
   // 음악 창 닫고(닫기 애니메이션), 설정 → HGAI
   await press("창 닫기 2"); await waitOpen(2, 0); await page.waitForTimeout(150); await snap("music-closing"); await page.waitForTimeout(1000);
   await press("설정 HGAIIcon").catch((e) => fail(e.message)); await waitOpen(5); await page.waitForTimeout(2000); await snap("hgai-warning");
   { const [x, y] = await where("HGAI Warning"); const [px, py] = await toPage(x, y); await page.mouse.move(px, py, { steps: 6 }); await page.mouse.down(); await page.waitForTimeout(250); await page.mouse.up(); }
   await page.waitForTimeout(4000); await snap("hgai-intro");
-  await page.waitForTimeout(6000); await snap("hgai-menu");
+  await page.waitForTimeout(6000); await snap("hgai-menu"); await checkBounds(5, "hgai-menu");
   // 전원
-  await press("powerIcon"); await waitOpen(7); await page.waitForTimeout(1500); await snap("power-open");
+  await press("powerIcon"); await waitOpen(7); await page.waitForTimeout(1500); await snap("power-open"); await checkBounds(7, "power-open");
   // 모두 닫기 (닫기 애니메이션)
   for (const a of [7, 5, 6, 1]) { await press(`창 닫기 ${a}`).catch((e) => fail(e.message)); await page.waitForTimeout(900); }
   await page.waitForTimeout(1200); await snap("all-closed");
@@ -196,7 +237,7 @@ try {
   const vids = readdirSync(out).filter((f) => f.endsWith(".webm"));
   if (vids.length) renameSync(path.join(out, vids[0]), path.join(out, "demo.webm"));
   log("video", vids.length ? "demo.webm" : "none");
-  const report = { failures, errors, blocked_requests: blocked, steps };
+  const report = { failures, errors, blocked_requests: blocked, overflow, steps };
   writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
   log(failures.length || errors.length ? `실패 ${failures.length}, 작품 오류 ${errors.length}` : "모든 단계 통과");
   process.exit(failures.length || errors.length ? 1 : 0);

@@ -13,6 +13,7 @@
 | `window.title_h`, `title_font_size`, `button_w`, `min_offset`, `close_offset` | 제목 표시줄 높이·글자, 최소화·닫기 버튼 너비와 오른쪽 끝에서의 거리 | 창 틀(Frame) |
 | `window.fullscreen_close` | 모바일(창 모드 1) 전체 화면일 때 닫기 버튼 자리 | 창 틀 |
 | `window.colors` | 본문·제목·글자·닫기·최소화 색 | 창 틀 |
+| `window.rounded` | 둥근 창 앱 목록, 반지름, 테두리 색, 버튼 안쪽 거리. 바꾸면 `python3 assets/window-round/build.py` | 창 틀 (WINDOW_SPEC §22) |
 | `animation` | 열기·닫기 단계 수, 감속(`ease`), 열 때 투명도 | 609 |
 | `dock` | 독·아이콘 배율(613 이전 크기 기준)과 y | 613 |
 | `launcher` | 버튼 자리·크기·글자, 패널 자리·격자·아이콘 크기, 열고 닫는 단계, 색 | 614 |
@@ -38,16 +39,21 @@
 ```sh
 node integration/window-demo.mjs /path/to/pinned-tess /path/to/vendor /private/unpacked-base /private/run-base
 node integration/window-demo.mjs /path/to/pinned-tess /path/to/vendor /private/unpacked-new /private/run-new
-python3 integration/window_compare.py /private/run-base /private/run-new --diff /private/run-diff
+python3 integration/window_compare.py /private/run-base /private/run-new --diff /private/run-diff \
+  --allow 19-hgai-menu.png=20 --allow 20-power-open.png=20
 ```
 
 - 리모델링처럼 **일부러 겉모습을 바꾼 뒤**에는 화면 비교가 실패하는 게 정상이다. diff 이미지로 의도한 곳만 바뀌었는지 보고,
   상태 확인(1)이 통과하면 새 실행을 기준으로 삼는다.
 - 같은 빌드끼리도 조금 다르다. 끌기가 끝나는 자리가 1–2픽셀 달라지는 것은 `--shift 2`(기본)로 같게 보고,
-  음악 스펙트럼·커서는 문턱 안이다. HGAI 메뉴 배경 줄무늬는 계속 움직여 `20-power-open.png`만 8%까지 바뀐다:
-  `--allow 20-power-open.png=12`.
+  음악 스펙트럼·커서는 문턱 안이다. HGAI 메뉴 배경 줄무늬는 계속 움직여 그 배경이 보이는 화면은 16%까지 바뀐다:
+  `--allow 19-hgai-menu.png=20 --allow 20-power-open.png=20`.
 - 기준 화면은 작품 화면이라 저장소에 넣지 않는다.
 
-측정 (2026-12-28, 같은 빌드 세 번 실행): `--shift 2`에서 26개 화면 중 25개가 1.9% 이하, power-open 7.9%.
+측정 (2026-12-28, 같은 빌드 세 번 실행): `--shift 2`에서 26개 화면 중 25개가 1.9% 이하, power-open 7.9%. 다른 실행에서 hgai-menu 15.9%(줄무늬 위치).
 `--shift 0`이면 끌기 뒤 화면이 9%까지 바뀌어 쓸 수 없다. 이 도구로 런처 버튼이 처음에 배경 뒤에 깔려 안 보이던
 문제(614)를 찾아 고쳤다: 고친 뒤 home 화면에서 버튼 자리(0.44%)만 바뀜.
+
+## 창 경계 검사
+window-demo는 창마다 앱 부품이 창 틀 밖으로 나갔는지 `report.json`의 `overflow`에 적는다(엔트리는 잘라 그리지 못함).
+`HIGRA_STRICT_BOUNDS=1`이면 실패로 센다. 리모델링 뒤에는 이 목록이 비도록 고치는 것을 목표로 한다. 첫 결과는 WINDOW_SPEC §22.

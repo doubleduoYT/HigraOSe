@@ -401,16 +401,30 @@ class Frame:
         fx, fy, _ = FLOAT[a]
         hw, hh = self.hw, self.hh
         T = THEME["window"]
+        rnd = T.get("rounded") or {}
+        round_ = a in rnd.get("apps", [])
+        inset = rnd["button_inset"] if round_ else 0
         spec = {  # 이름: (x, y, 너비, 높이, 글, 배경, 층)
             "body": (fx, fy, 2 * hw, 2 * hh, " ", COLORS["body"], 1),  # 빈 글이면 이름이 보임(런타임 확인)
-            "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a], COLORS["title"], 4),
-            "min": (fx + hw - T["min_offset"], fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "–", COLORS["min"], 4.1),
-            "close": (fx + hw - T["close_offset"], fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "×", COLORS["close"],
-                      4.2),
+            "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a],
+                      "transparent" if round_ else COLORS["title"], 4),
+            "min": (fx + hw - T["min_offset"] - inset, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "–",
+                    COLORS["min"], 4.1),
+            "close": (fx + hw - T["close_offset"] - inset, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "×",
+                      COLORS["close"], 4.2),
         }
         scripts = {}
         for role, (x, y, width, height, text, bg, layer) in spec.items():
             name = self.names()[role]
+            if role == "body" and round_:
+                # 둥근 창(theme window.rounded): 본문 + 제목 띠를 한 장의 그림 스프라이트로 (assets/window-round)
+                cy = fy + TITLE_H / 2
+                sc = round_frame(ctx, a, self.scene, name, fx, cy)
+                for th in w.part_threads(a, layer, close_hides=False):
+                    ctx.add_thread(sc, th)
+                ctx.add_thread(sc, self.visibility(role, fx, cy))
+                scripts[role] = sc
+                continue
             # 3단계부터 템플릿 글상자도 home으로 옮겨져 있다 (전화 창의 일부)
             src_scene = FRAME_TEMPLATE[0] if any(
                 o["name"] == FRAME_TEMPLATE[1] and ctx.scenes.get(o["scene"]) == FRAME_TEMPLATE[0]
@@ -489,6 +503,20 @@ def entity_size(entity: dict) -> float:
 
 
 SERVICE = ("MusicService", "MusicSpectrumDriver")  # 장면마다 있는 음악 서비스: 옮기지 않는다
+
+
+ROUND_MANIFEST = Path(__file__).resolve().parents[1] / "assets" / "window-round" / "manifest.json"
+SPRITE_TEMPLATE = ("home", "0001_0.png9")  # home의 숨긴 스프라이트 (601 창 관리자와 같은 틀)
+
+
+def round_frame(ctx, app: int, scene: str, name: str, x: float, y: float):
+    """assets/window-round의 앱 그림으로 창 틀 스프라이트를 만든다. 그림 2픽셀 = 무대 1단위."""
+    pictures = json.loads(ROUND_MANIFEST.read_text(encoding="utf-8"))["pictures"]
+    spec = pictures.get(f"frame_{app}")
+    ctx.expect(spec is not None, f"둥근 창 그림 frame_{app} 없음: assets/window-round/build.py로 만드세요")
+    sc = ctx.new_object_from(*SPRITE_TEMPLATE, scene, name, x=x, y=y, scaleX=0.5, scaleY=0.5, visible=False,
+                             picture={k: spec[k] for k in ("filename", "width", "height")})
+    return sc
 
 
 def make_window(ctx, app: int, scene: str, *, rename=lambda n: n, windowed=None, before: str | None = None,

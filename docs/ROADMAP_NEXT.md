@@ -16,6 +16,13 @@
 | R2 | ✅ window-demo 상태 확인 + window_compare.py (docs/THEME.md). **화면 비교 시험**: window-demo 단계 화면을 기준 이미지와 비교(픽셀 차이 %)하고, 단계마다 `창 열림`·활성 창 값을 단언 | 리모델링·패치 뒤 깨진 곳을 바로 찾음 |
 | R3 | ✅ docs/ADD_APP.md. **새 앱 추가 방법 문서**: `make_window`로 앱 하나를 창으로 만드는 순서(오브젝트, 메시지, 아이콘, 애니메이션) | 새 앱(4절)을 빠르게 |
 
+## 1.5 둥근 창·경계 (2026-12-28)
+| ID | 할 일 |
+|---|---|
+| D1 | ✅ 둥근 창 시제품(셸), theme `window.rounded` (WINDOW_SPEC §22). 나머지 앱은 리모델링 때 apps에 추가 |
+| D2 | ✅ 창 경계 검사(window-demo `overflow`). 남은 넘침: 설정 longDock·bg3, HGAI 배경·개발자 버튼·캐릭터, 전원 bg2·끄기 |
+| D3 | 넘침을 없앤 뒤 `HIGRA_STRICT_BOUNDS=1`을 기본으로 |
+
 ## 2. 창 동작 다듬기 (겉모습과 무관)
 | ID | 할 일 |
 |---|---|
