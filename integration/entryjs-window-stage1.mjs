@@ -203,7 +203,6 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
       await expectSlot("창 세대", SHELL, generation + 1);
       await expectSlot("창 열림", SHELL, 1);
       await expectScalar("활성 창", SHELL);
-      await shellIdle();
       await page.waitForFunction((ids) => ids.every(id =>
         Entry.container.getObject(id).script.executors.every(executor =>
           !window.higraClosingExecutors.includes(executor) || executor.isEnd())),
@@ -211,6 +210,9 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
       if (mobile) {
         await page.waitForFunction(() => !Entry.stage.inputField || Entry.stage.inputField._isHidden,
           null, { timeout: 8_000 });
+      }
+      await shellIdle();
+      if (mobile) {
         await press(shellScreen);
         await page.waitForFunction(() => Entry.stage.inputField && !Entry.stage.inputField._isHidden);
         await page.evaluate(() => {
@@ -219,6 +221,22 @@ export async function checkWindowStage1({ page, project, mobile, selectScene }) 
         });
         await expectCommand("help");
       }
+    } catch (error) {
+      const state = await page.evaluate(({ parts, generation, open, active }) => {
+        const entry = window.Entry;
+        const list = (id) => Number(entry.variableContainer.getList(id).getArray()[0]?.data);
+        const pending = parts.reduce((count, id) => count +
+          entry.container.getObject(id).script.executors.filter(executor =>
+            window.higraClosingExecutors.includes(executor) && !executor.isEnd()).length, 0);
+        return {
+          generation: list(generation), open: list(open),
+          shellFocused: Number(entry.variableContainer.getVariable(active).getValue()) === 1,
+          oldExecutors: pending,
+          promptVisible: Boolean(entry.stage.inputField && !entry.stage.inputField._isHidden),
+        };
+      }, { parts, generation: variable("창 세대"), open: variable("창 열림"),
+        active: variable("활성 창") }).catch(() => null);
+      throw new Error("Rapid shell reopen failed: " + JSON.stringify(state), { cause: error });
     } finally {
       await page.evaluate(() => { delete window.higraClosingExecutors; });
     }
