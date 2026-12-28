@@ -309,6 +309,12 @@ try {
       log("긴 출력 가장 긴 줄", widest);
       if (!t.replace(/\n/g, "").includes(long)) fail("긴 출력이 다 나오지 않음");
       if (widest > 96) fail(`셸 줄이 접히지 않음 (${widest}글자)`); }
+    for (const cmd of ["help", "ls /"]) {  // 출력 속도 (622: 줄 나눔이 있는 출력도 줄마다 한 번에)
+      const before = (await scr()).length; await page.keyboard.type(cmd, { delay: 60 }); await page.keyboard.press("Enter");
+      const t0 = Date.now(); await page.waitForTimeout(100);
+      while (Date.now() - t0 < 15_000 && !(await scr()).endsWith("$ █")) await page.waitForTimeout(50);
+      const sec = (Date.now() - t0) / 1000; log(`출력 ${cmd}`, sec.toFixed(2), "초");
+      if (sec > 3) fail(`${cmd} 출력이 느림 (${sec.toFixed(1)}초)`); }
     await snap("shell-long"); }
   if (process.env.HIGRA_QUICK === "shell") throw new Error("HIGRA_QUICK=shell: 여기서 멈춤 (조사용)");
   // 제목 표시줄 끌기

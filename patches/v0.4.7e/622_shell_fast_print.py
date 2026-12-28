@@ -16,6 +16,7 @@ Tess(EntryJS 4.0.22)에서 40글자를 키 사이 30ms로 치면 1초 동안 아
 2. 키 대기열 한도 64 → 256.
 3. 키 대기열 소비자: 이어진 보통 글자는 한 묶음(최대 64글자)으로, 이어진 지우기는 한 번에 (batch_keys).
 4. 긴 줄 접기: 한 줄이 COLS(96)글자가 되면 줄을 바꾼다 (창 오른쪽 밖으로 나가 앞 글자만 보이던 것).
+5. 줄 나눔(рд)이 있는 출력도 빠르게: 지우기·탭이 없으면 줄마다 한 번에 (help 같은 긴 출력이 글자마다 한 프레임이었다).
 """
 import sys
 from pathlib import Path
@@ -57,9 +58,6 @@ def apply(ctx):
 
     def absent(ch):
         return b.compare(b.block("index_of_string", None, ctx.clone(param), None, b.text(ch), None), "EQUAL", b.number(0))
-    plain = absent(SPECIAL[0])
-    for ch in SPECIAL[1:]:
-        plain = b.both(plain, absent(ch))
     # 4. 긴 줄 접기: 한 줄이 COLS 글자가 되면 줄을 바꾼다. 안 접으면 창(와 무대) 오른쪽 밖으로 나가 앞 글자만 보였다.
     #    지금 줄의 글자 수를 `셸 줄 글자`로 센다 (줄바꿈 0, 붙이면 +1, 탭 +4, 지우기 −1).
     from _window import VAR_TEMPLATE
@@ -91,17 +89,35 @@ def apply(ctx):
     sub = lambda s_, i, j: b.block("substring", None, s_, None, i, None, j, None)  # noqa: E731
     newline = lambda: [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), b.text("\n"))),  # noqa: E731
                        b.change("셸 화면 줄 수", 1), b.set(LINE, 0)]
-    fast = [b.set(R, ctx.clone(param)),
-            b.block("repeat_while_true", b.compare(b.length(b.get(R)), "GREATER", 0), "while", None, bodies=([
-                b.guard(b.compare(b.get(LINE), "GREATER", COLS - 1), *newline()),
-                b.set(N, b.calc(b.number(COLS), "MINUS", b.get(LINE))),
-                b.choose(b.compare(b.length(b.get(R)), "GREATER", b.get(N)),
-                         [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), sub(b.get(R), b.number(1), b.get(N)))),
-                          b.set(R, sub(b.get(R), b.calc(b.get(N), "PLUS", b.number(1)), b.length(b.get(R)))),
-                          *newline()],
-                         [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), b.get(R))),
-                          b.set(LINE, b.calc(b.get(LINE), "PLUS", b.length(b.get(R)))), b.set(R, b.text(""))])],))]
-    body[where] = b.choose(plain, fast, [rep])
+    # 5. 줄 나눔 표시도 빠르게 (사용자 요청 "명령 해석 빠르게": 출력은 거의 모두 "рд"로 끝나 글자마다 도는 반복을 탔다).
+    #    지우기(л)·탭(т)이 없으면: 하는 일이 없는 р·я·г는 지우고(바꾸기 블록은 모두 바꿈), д마다 끊어 줄 조각으로 붙이고 줄바꿈.
+    #    엔트리 substring은 범위를 벗어나면 오류라(Tess 4.0.22 소스) 끝·처음은 갈래로 피한다.
+    for name in ("셸 출력 전체", "셸 출력 줄끝"):
+        ctx.add_variable(VAR_TEMPLATE, name, 0)
+    W, P = "셸 출력 전체", "셸 출력 줄끝"
+    rep_ = lambda s_, a_: b.block("replace_string", None, s_, None, b.text(a_), None, b.text(""), None)  # noqa: E731
+    chunks = b.block("repeat_while_true", b.compare(b.length(b.get(R)), "GREATER", 0), "while", None, bodies=([
+        b.guard(b.compare(b.get(LINE), "GREATER", COLS - 1), *newline()),
+        b.set(N, b.calc(b.number(COLS), "MINUS", b.get(LINE))),
+        b.choose(b.compare(b.length(b.get(R)), "GREATER", b.get(N)),
+                 [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), sub(b.get(R), b.number(1), b.get(N)))),
+                  b.set(R, sub(b.get(R), b.calc(b.get(N), "PLUS", b.number(1)), b.length(b.get(R)))),
+                  *newline()],
+                 [b.set("셸 화면 문자열", b.join(b.get("셸 화면 문자열"), b.get(R))),
+                  b.set(LINE, b.calc(b.get(LINE), "PLUS", b.length(b.get(R)))), b.set(R, b.text(""))])],))
+    pos = lambda: b.get(P)  # noqa: E731
+    fast = [b.set(W, rep_(rep_(rep_(ctx.clone(param), "р"), "я"), "г")),
+            b.block("repeat_while_true", b.compare(b.length(b.get(W)), "GREATER", 0), "while", None, bodies=([
+                b.set(P, b.block("index_of_string", None, b.get(W), None, b.text("д"), None)),
+                b.choose(b.compare(pos(), "EQUAL", 0), [b.set(R, b.get(W)), b.set(W, b.text(""))],
+                         [b.choose(b.compare(pos(), "EQUAL", 1), [b.set(R, b.text(""))],
+                                   [b.set(R, sub(b.get(W), b.number(1), b.calc(pos(), "MINUS", b.number(1))))]),
+                          b.choose(b.compare(pos(), "EQUAL", b.length(b.get(W))), [b.set(W, b.text(""))],
+                                   [b.set(W, sub(b.get(W), b.calc(pos(), "PLUS", b.number(1)), b.length(b.get(W))))])]),
+                chunks,
+                b.guard(b.compare(pos(), "GREATER", 0), *newline())],))]
+    simple = b.both(absent("л"), absent("т"))
+    body[where] = b.choose(simple, fast, [rep])
     ctx.touch(s, "replace", rep["id"], "특수 표시 없는 문자열은 한 번에 붙임")
 
     hits = []
