@@ -37,5 +37,11 @@
     "close_ease": 4,
     "colors": {"disc": "#1b2433e6", "edge": "#7d8db0", "circle": "#ffffff33", "text": "#ffffff"}
   },
+  "tray": {"x": 166, "y": -113, "width": 140, "height": 30, "radius": 15, "color": "#7b9adee5",
+           "clock_x": 202, "clock_w": 62, "time_font": 11, "date_font": 8, "prev_x": 108, "play_x": 128, "next_x": 148,
+           "button_size": 14, "badge": [99, -100, 12], "badge_color": "#e5484d"},
+  "toast": {"x": 158, "y": 112, "width": 156, "height": 38, "radius": 10, "color": "#1b2433f0", "border": "#5a6b86",
+            "title_font": 10, "body_font": 9, "show_ticks": 30, "in_steps": 14, "out_steps": 10},
+  "dock_dot": {"size": 4, "dy": -15, "color": "#ffffff", "minimized_transparency": 60},
   "shell": {"max_lines": 18}
 }

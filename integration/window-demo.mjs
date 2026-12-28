@@ -260,6 +260,40 @@ try {
     log("런처 상태", JSON.stringify(await page.evaluate((ids) => ids.map((id) => Entry.variableContainer.getVariable(id).getValue()),
       ["런처 열림", "런처 움직임"].map((n) => project.variables.find((v) => v.name === n).id))));
   }
+  // 트레이·독 표시점·알림·미니 플레이어 (616)
+  if (obj("트레이")) {
+    const ent = (n) => page.evaluate((id) => { const e = Entry.container.getObject(id).entity;
+      return { visible: e.getVisible(), text: e.type === "textBox" ? e.getText() : null, alpha: e.effect?.alpha ?? 1 }; }, obj(n));
+    const raise = (m) => page.evaluate((id) => { Entry.engine.raiseMessage(id); }, project.messages.find((x) => x.name === m).id);
+    const clock = (await ent("트레이 시각")).text, day = (await ent("트레이 날짜")).text;
+    if (!/^오[전후] \d{1,2}:\d{2}$/.test(clock)) fail(`트레이 시각 "${clock}"`);
+    if (!/^\d{1,2}월 \d{1,2}일$/.test(day)) fail(`트레이 날짜 "${day}"`);
+    log("트레이", clock, day);
+    // 독 표시점: 전화 열림(보임), 문자 최소화(흐림), 셸 닫힘(숨김)
+    const d3 = await ent("독 표시점 3"), d4 = await ent("독 표시점 4"), d1 = await ent("독 표시점 1");
+    if (!d3.visible || d3.alpha < 0.9) fail(`독 표시점 3 ${JSON.stringify(d3)}`);
+    if (!d4.visible || d4.alpha > 0.6) fail(`독 표시점 4 ${JSON.stringify(d4)}`);
+    if (d1.visible) fail("독 표시점 1이 보임 (셸 닫힘)");
+    await snap("tray-dots");
+    // 알림: 문자 창이 최소화(앞에 없음)일 때 문자 도착 → 알림 → 눌러서 문자 창 열기
+    await raise("문자 도착"); await page.waitForTimeout(700); await snap("toast");
+    await expectState("알림 보임", ["*", "*", "*", "2", "*", "*", "*"], { "알림 보임": 1, "알림 앱": 4, "트레이 알림 수": 1 });
+    await press("알림").catch((e) => fail(e.message)); await waitOpen(4); await page.waitForTimeout(1500); await snap("toast-opened");
+    await expectState("알림 눌러 엶", ["*", "*", "*", "1", "*", "*", "*"], { "알림 보임": 0, "트레이 알림 수": 0, "활성 창": 4 });
+    // 문자 창이 앞에 열려 있으면 알리지 않는다
+    await raise("문자 도착"); await page.waitForTimeout(600);
+    await expectState("앞의 창은 알림 없음", ["*", "*", "*", "*", "*", "*", "*"], { "알림 보임": 0 });
+    // 미니 플레이어: 음악이 시작된 뒤 트레이에서 일시정지·재생
+    if ((await value("음악 시작됨")) === "1") {
+      if (!(await ent("트레이 재생")).visible) fail("트레이 재생 단추가 안 보임");
+      const before = await value("음악 상태");
+      await press("트레이 재생"); await page.waitForTimeout(1200); const mid = await value("음악 상태");
+      await snap("tray-player");
+      await press("트레이 재생"); await page.waitForTimeout(1200); const after = await value("음악 상태");
+      log("미니 플레이어", before, "→", mid, "→", after);
+      if (mid === before || after !== before) fail(`미니 플레이어 재생/정지 ${before} → ${mid} → ${after}`);
+    } else log("미니 플레이어: 음악이 시작되지 않아 건너뜀");
+  }
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
 } catch (e) {
   fail("중단: " + e.message); await snap("failed");

@@ -66,6 +66,24 @@ def launcher_images(theme: dict):
     yield "launcher_circle", circle
 
 
+def system_images(theme: dict):
+    """트레이(오른쪽 아래), 알림(오른쪽 위), 독 표시점 (616)."""
+    tr, to, dot = theme["tray"], theme["toast"], theme["dock_dot"]
+    w, h = tr["width"] * PX, tr["height"] * PX
+    tray = Image.new("RGBA", (w, h))
+    ImageDraw.Draw(tray).rounded_rectangle((0, 0, w - 1, h - 1), tr["radius"] * PX, fill=tr["color"])
+    yield "tray", tray
+    w, h = to["width"] * PX, to["height"] * PX
+    toast = Image.new("RGBA", (w, h))
+    ImageDraw.Draw(toast).rounded_rectangle((0, 0, w - 1, h - 1), to["radius"] * PX, fill=to["color"],
+                                            outline=to["border"], width=PX)
+    yield "toast", toast
+    d = dot["size"] * PX
+    circle = Image.new("RGBA", (d, d))
+    ImageDraw.Draw(circle).ellipse((0, 0, d - 1, d - 1), fill=dot["color"])
+    yield "dock_dot", circle
+
+
 def outputs(theme: dict):
     manifest = {}
     images = {}
@@ -74,6 +92,7 @@ def outputs(theme: dict):
     images = list(images.items())
     images.append(("settings_sheet", lambda: sheet_image(theme)))
     images += [(name, lambda image=image: image) for name, image in launcher_images(theme)]
+    images += [(name, lambda image=image: image) for name, image in system_images(theme)]
     for name, draw in images:
         encoded = io.BytesIO()
         draw().save(encoded, format="PNG", compress_level=9)

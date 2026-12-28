@@ -58,6 +58,21 @@ class ThemeTest(unittest.TestCase):
             for x2, y2 in items[i + 1:]:
                 self.assertGreaterEqual(((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5, c - 0.5, "단추끼리 겹침")
 
+    def test_tray_and_toast_on_stage(self):
+        tr, to = self.theme["tray"], self.theme["toast"]
+        dock_right = DOCK_IMAGE_W * self.theme["dock"]["scale"] / 2
+        self.assertGreater(tr["x"] - tr["width"] / 2, dock_right + 2, "트레이가 독에 닿음")
+        self.assertLessEqual(tr["x"] + tr["width"] / 2, STAGE_W)
+        self.assertGreaterEqual(tr["y"] - tr["height"] / 2, -STAGE_H)
+        half = tr["button_size"] / 2 + 2
+        xs = [tr["prev_x"], tr["play_x"], tr["next_x"]]
+        for a, b in zip(xs, xs[1:]):
+            self.assertGreaterEqual(b - a, 2 * half, "음악 단추 누르는 칸이 겹침")
+        self.assertGreater(tr["clock_x"] - tr["clock_w"] / 2, xs[-1] + half, "시계가 단추와 겹침")
+        self.assertGreater(tr["prev_x"] - half, tr["x"] - tr["width"] / 2, "단추가 트레이 밖")
+        self.assertLessEqual(to["x"] + to["width"] / 2, STAGE_W)
+        self.assertLessEqual(to["y"] + to["height"] / 2, STAGE_H)
+
     def test_colors_are_hex(self):
         colors = {**self.theme["window"]["colors"], **self.theme["launcher"]["colors"]}
         for name, value in colors.items():

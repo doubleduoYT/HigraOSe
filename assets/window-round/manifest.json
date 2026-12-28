@@ -47,6 +47,30 @@
       "bytes": 388,
       "width": 68,
       "height": 68
+    },
+    "tray": {
+      "source": "tray.png",
+      "filename": "5f5dc56af91b134fa7b89974aae29aee",
+      "sha256": "5f5dc56af91b134fa7b89974aae29aee65b4b1e98e1d9d0013c42701d780ed41",
+      "bytes": 422,
+      "width": 280,
+      "height": 60
+    },
+    "toast": {
+      "source": "toast.png",
+      "filename": "5cb8ad7d013605057a75be12ec9c5cf9",
+      "sha256": "5cb8ad7d013605057a75be12ec9c5cf99edd588417b0699c87015c38af958fd4",
+      "bytes": 525,
+      "width": 312,
+      "height": 76
+    },
+    "dock_dot": {
+      "source": "dock_dot.png",
+      "filename": "7f2f0b8d16e5df08d8463dd009e4dd4f",
+      "sha256": "7f2f0b8d16e5df08d8463dd009e4dd4f7510aea81c77e1532f34bba3f53ee13c",
+      "bytes": 109,
+      "width": 8,
+      "height": 8
     }
   }
 }
