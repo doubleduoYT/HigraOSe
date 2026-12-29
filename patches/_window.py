@@ -7,28 +7,46 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from _communications import Blocks  # noqa: E402
 
-APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원"}
+APPS = {1: "셸", 2: "음악", 3: "전화", 4: "문자", 5: "HGAI", 6: "설정", 7: "전원", 8: "계산기", 9: "시계", 10: "메모",
+        11: "파일", 12: "날씨"}  # 8–10: 618, 11: 623, 12: 624
 APP_SCENES = {"shell": 1, "music": 2, "call": 3, "mesg": 4, "hgai1": 5, "hgai2": 5, "hgai3": 5,
-              "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7}
-# 떠 있는 창: (원점 x, 원점 y, 배율). 무대 480×270, 제목 표시줄 20은 원점 위쪽.
-FLOAT = {1: (0, -10, 0.8), 2: (-60, -5, 0.66), 3: (60, -5, 0.66), 4: (40, -15, 0.66),
-         5: (0, -10, 0.8), 6: (-40, -15, 0.66), 7: (0, 0, 0.5)}
+              "hgai4": 5, "hgai5": 5, "hgai6": 5, "more": 6, "powermenu": 7, "calc": 8, "clock": 9, "notes": 10, "files": 11, "weather": 12}
+# 디자인 값은 v0.4.7e/theme.json 한곳에 둔다 (docs/THEME.md). 창 자리: (원점 x, 원점 y, 배율), 무대 480×270.
+THEME_PATH = Path(__file__).parent / "v0.4.7e" / "theme.json"
+
+
+def load_theme(path: Path = THEME_PATH) -> dict:
+    theme = json.loads(path.read_text(encoding="utf-8"))
+    win = theme["window"]
+    missing = [k for k in ("float", "title_h", "title_font_size", "button_w", "min_offset", "close_offset",
+                           "fullscreen_close", "colors") if k not in win]
+    if missing or sorted(map(int, win["float"])) != sorted(APPS):
+        raise ValueError(f"theme.json window 값이 모자람: {missing or 'float'}")
+    return theme
+
+
+THEME = load_theme()
+FLOAT = {int(k): tuple(v) for k, v in THEME["window"]["float"].items()}
 KEEP_SCENES = ("boot", "welcome", "lock", "poweroff")
 FRAME_TEMPLATE = ("call", "전화 수신 버튼")  # 배경색 있는 글상자 (UT3 phone-ui가 만든 버튼)
-TITLE_H = 20
-COLORS = {"body": "#1b2433", "title": "#203454", "text": "#ffffff", "close": "#e5484d", "min": "#5a6b86"}  # 장면 이동을 그대로 두는 곳
+TITLE_H = THEME["window"]["title_h"]
+COLORS = THEME["window"]["colors"]
+FONT = THEME["font"]
 
-LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대")
-VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
-        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창")
-GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동")
-PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기")
+LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대", "창 최대")  # 창 최대: 1이면 전체 화면으로 연 창(617)
+VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 i", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
+        "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창", "제목 누른 창", "제목 누른 시각",
+        "창 최대화 중", "창 애니 건너뛰기")  # 620: 최대화 중이면 닫기 애니 안 함, 아이콘 열기 애니가 이미 돌았으면 복원 애니 안 함
+GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동", "창 애니 사라짐")
+PER_APP_MSGS = ("창 열기", "창 닫기", "창 최소화", "창 앞으로", "앱 열기", "앱 닫기", "창 최대화",
+                "창 최대화 애니", "창 최소화 애니", "창 복원 애니")  # 애니: 620이 opclAnim에서 받는다 (받는 곳 없으면 바로 지나감)
 VAR_TEMPLATE, LIST_TEMPLATE = "디버그 모드", "입력 버퍼"
 LAYER_TOP = 9
 OFFSTAGE = 1000  # 최소화: 창 원점을 무대 밖으로 옮긴다 (앱은 계속 돈다)
@@ -92,6 +110,10 @@ class Window:
 
     def set_item(self, name: str, app, value) -> dict:
         return self.b.block("change_value_list_index", self.list_id(name), self.b.atom(app), self.b.atom(value), None)
+
+    def full(self, app: int) -> dict:
+        """이 창을 전체 화면으로 여는가: 창 모드 1(모바일·태블릿) 또는 창 최대[app] = 1 (617 최대화)."""
+        return self.b.either(self.b.state("창 모드", 1), self.b.compare(self.item("창 최대", app), "EQUAL", 1))
 
     def is_open(self, app: int) -> dict:
         """열림 또는 최소화 (창 열림 > 0). 앱 안 반복은 이 동안 계속 돈다."""
@@ -327,21 +349,34 @@ class Window:
         for a in apps:
             fx, fy, fs = FLOAT[a]
 
-            def raise_(a=a):
+            # 층 값은 앱마다 리스트 `창 층 차례 N`에 두고 반복으로 차례로 보낸다 (예전에는 층마다 블록을 풀어 써서
+            # 창 열기·앞으로 스레드마다 수십 쌍이 들어가 project.json이 320 KB 커졌다, 2026-12-29 크기 줄이기).
+            order = f"창 층 차례 {a}"
+            if order not in {v["name"] for v in self.ctx.project["variables"]}:
+                self.ctx.add_list(LIST_TEMPLATE, order, [str(layer) for layer in layers])
+
+            def raise_(a=a, order=order):
                 return ([b.change("창 층 최대", 1), self.set_item("창 층", a, b.get("창 층 최대")), b.set("활성 창", a),
-                         b.set("창 대상", a)]
-                        + [blk for layer in layers for blk in (b.set("창 층 대상", str(layer)),
-                                                                self.cast("창 층 올리기", wait=True))]
+                         b.set("창 대상", a), b.set("창 층 i", 0),
+                         b.block("repeat_basic", b.size(order), None, bodies=([
+                             b.change("창 층 i", 1), b.set("창 층 대상", b.item(order, b.get("창 층 i"))),
+                             self.cast("창 층 올리기", wait=True)],))]
                         + [b.set("창 대상", 0), b.set("창 층 대상", str(LAYER_TOP)), self.cast("창 층 올리기", wait=True)])
             # 창 열기: 닫힘 → 위치 정하고 앱 시작, 최소화 → 무대 안으로 되돌림, 열림 → 앞으로만
-            place = b.choose(b.state("창 모드", 1),
+            place = b.choose(self.full(a),
                              [self.set_item("창 x", a, 0), self.set_item("창 y", a, 0), self.set_item("창 배율", a, 1)],
                              [self.set_item("창 x", a, fx), self.set_item("창 y", a, fy), self.set_item("창 배율", a, str(fs))])
             start = [place, self.set_item("창 세대", a, b.calc(self.item("창 세대", a), "PLUS", 1)),
                      self.set_item("창 열림", a, 1), self.cast("창 보이기", wait=True), self.cast("앱 열기", a)]
-            restore = self.shift(a, -OFFSTAGE) + [self.set_item("창 열림", a, 1)]
+            # 최소화에서 되돌리기: 아이콘·런처에서 창 자리로 커지는 애니(620)가 끝난 뒤 창을 무대로, 그다음 애니를 지운다.
+            # 독 아이콘 열기 애니(609)가 이미 돌았으면(`창 애니 건너뛰기` 1) 건너뛴다.
+            skip = lambda: b.state("창 애니 건너뛰기", 1)  # noqa: E731
+            restore = ([b.guard(b.state("창 애니 건너뛰기", 0), self.cast("창 복원 애니", a, wait=True))]
+                       + self.shift(a, -OFFSTAGE) + [self.set_item("창 열림", a, 1),
+                                                     b.choose(skip(), [], [self.cast("창 애니 사라짐")])])
             open_body = [b.guard(self.state_is(a, 0), *start), b.guard(self.state_is(a, 2), *restore)]
-            threads.append([self.on("창 열기", a)] + lock_on() + open_body + raise_() + lock_off())
+            threads.append([self.on("창 열기", a)] + lock_on() + open_body + raise_()
+                           + [b.set("창 애니 건너뛰기", 0)] + lock_off())
             # 앞으로 (열린 창만)
             threads.append([self.on("창 앞으로", a)] + lock_on() +
                            [b.guard(b.both(self.state_is(a, 1), b.compare(b.get("활성 창"), "NOT_EQUAL", a)), *raise_())]
@@ -353,9 +388,19 @@ class Window:
                                     self.set_item("창 열림", a, 0), self.cast("앱 닫기", a, wait=True),
                                     self.cast("창 보이기", wait=True)),
                             b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
+            # 최대화·복귀 (617): 앱 부품은 열 때의 배율로 놓이고 창 틀은 정해진 크기라, 열린 창을 닫았다가 새 배율로 다시 연다.
+            # 앱의 상태는 전역 변수·리스트에 있어 그대로 남는다(셸 출력·음악 위치 등, Tess 확인). 모바일(창 모드 1)에서는 안 함.
+            threads.append([self.on("창 최대화", a),
+                            b.guard(b.both(self.state_is(a, 1), b.state("창 모드", 0)),
+                                    # 620: 지금 창 자리에서 새 자리로 커지거나 줄어드는 애니 → 닫기(닫기 애니 없이)·다시 열기
+                                    b.set("창 최대화 중", 1), self.cast("창 최대화 애니", a, wait=True),
+                                    self.set_item("창 최대", a, b.calc(b.number(1), "MINUS", self.item("창 최대", a))),
+                                    self.cast("창 닫기", a, wait=True), self.cast("창 열기", a, wait=True),
+                                    b.set("창 최대화 중", 0), self.cast("창 애니 사라짐"))])
             # 최소화: 무대 밖으로 (앱은 계속 돈다)
             threads.append([self.on("창 최소화", a)] + lock_on() +
-                           [b.guard(self.state_is(a, 1), *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
+                           [b.guard(self.state_is(a, 1), self.cast("창 최소화 애니", a),  # 620: 독 아이콘·런처로 줄어듦
+                                    *(self.shift(a, OFFSTAGE) + [self.set_item("창 열림", a, 2)])),
                             b.guard(b.state("활성 창", a), b.set("활성 창", 0))] + lock_off())
         return threads
 
@@ -365,7 +410,7 @@ class Window:
                 b.guard(b.either(b.block("is_current_device_type", "mobile"), b.block("is_current_device_type", "tablet")),
                         b.set("창 모드", 1))]
         for a in APPS:
-            body += [self.set_item("창 열림", a, 0), self.set_item("창 층", a, 0)]
+            body += [self.set_item("창 열림", a, 0), self.set_item("창 층", a, 0), self.set_item("창 최대", a, 0)]
         return body
 
 
@@ -379,21 +424,40 @@ class Frame:
 
     def names(self) -> dict:
         a = self.app
-        return {"body": f"창 본문 {a}", "title": f"창 제목 {a}", "min": f"창 최소화 {a}", "close": f"창 닫기 {a}"}
+        return {"body": f"창 본문 {a}", "title": f"창 제목 {a}", "min": f"창 최소화 {a}", "close": f"창 닫기 {a}",
+                "restore": f"창 복귀 {a}"}
 
     def build(self) -> dict:
         ctx, w, b, a = self.w.ctx, self.w, self.w.b, self.app
         fx, fy, _ = FLOAT[a]
         hw, hh = self.hw, self.hh
+        T = THEME["window"]
+        rnd = T.get("rounded") or {}
+        round_ = a in rnd.get("apps", [])
+        inset = rnd["button_inset"] if round_ else 0
         spec = {  # 이름: (x, y, 너비, 높이, 글, 배경, 층)
-            "body": (fx, fy, 2 * hw, 2 * hh, "", COLORS["body"], 1),
-            "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a], COLORS["title"], 4),
-            "min": (fx + hw - 32, fy + hh + TITLE_H / 2, 20, TITLE_H, "–", COLORS["min"], 4.1),
-            "close": (fx + hw - 10, fy + hh + TITLE_H / 2, 20, TITLE_H, "×", COLORS["close"], 4.2),
+            "body": (fx, fy, 2 * hw, 2 * hh, " ", COLORS["body"], 1),  # 빈 글이면 이름이 보임(런타임 확인)
+            "title": (fx, fy + hh + TITLE_H / 2, 2 * hw, TITLE_H, " " + APPS[a],
+                      "transparent" if round_ else COLORS["title"], 4),
+            "min": (fx + hw - T["min_offset"] - inset, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "–",
+                    COLORS["min"], 4.1),
+            "close": (fx + hw - T["close_offset"] - inset, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "×",
+                      COLORS["close"], 4.2),
+            # 최대화한 창에서만 보이는 복귀 단추(전체 화면의 닫기 왼쪽, 최소화 옆). 떠 있는 창에서는 숨김.
+            "restore": (fx, fy + hh + TITLE_H / 2, T["button_w"], TITLE_H, "❐", COLORS["min"], 4.1),
         }
         scripts = {}
         for role, (x, y, width, height, text, bg, layer) in spec.items():
             name = self.names()[role]
+            if role == "body" and round_:
+                # 둥근 창(theme window.rounded): 본문 + 제목 띠를 한 장의 그림 스프라이트로 (assets/window-round)
+                cy = fy + TITLE_H / 2
+                sc = round_frame(ctx, a, self.scene, name, fx, cy)
+                for th in w.part_threads(a, layer, close_hides=False):
+                    ctx.add_thread(sc, th)
+                ctx.add_thread(sc, self.visibility(role, fx, cy))
+                scripts[role] = sc
+                continue
             # 3단계부터 템플릿 글상자도 home으로 옮겨져 있다 (전화 창의 일부)
             src_scene = FRAME_TEMPLATE[0] if any(
                 o["name"] == FRAME_TEMPLATE[1] and ctx.scenes.get(o["scene"]) == FRAME_TEMPLATE[0]
@@ -403,7 +467,8 @@ class Frame:
             e = obj["entity"]
             ctx.expect(obj["objectType"] == "textBox", "창 틀 템플릿이 글상자가 아님")
             e.update(x=x, y=y, width=width, height=height, text=text, visible=False, bgColor=bg,
-                     colour=COLORS["text"], lineBreak=True, fontSize=14, font="bold 14px NanumSquareRound",
+                     colour=COLORS["text"], lineBreak=True, fontSize=T["title_font_size"],
+                     font=f"bold {T['title_font_size']}px {FONT}",
                      scaleX=1, scaleY=1)
             obj["text"] = text
             obj["sprite"]["sounds"] = []
@@ -416,6 +481,15 @@ class Frame:
         ctx.add_thread(scripts["close"], [b.block("when_object_click", None), w.cast("창 닫기", a)])
         ctx.add_thread(scripts["min"], [b.block("when_object_click", None), w.cast("창 최소화", a)])
         ctx.add_thread(scripts["title"], click(*self.drag()))
+        ctx.add_thread(scripts["restore"], [b.block("when_object_click", None), w.cast("창 최대화", a)])
+        # 제목 표시줄 두 번 누르기(0.5초 안, 윈도 기본값과 같음) = 최대화 (617). 엔트리에는 두 번 누르기 이벤트가 없어 시각을 잰다.
+        timer = b.clock  # 프로젝트 타이머 값
+        ctx.add_thread(scripts["title"], [
+            b.block("when_object_click", None),
+            b.choose(b.both(b.state("제목 누른 창", a),
+                            b.compare(b.calc(timer(), "MINUS", b.get("제목 누른 시각")), "LESS", b.number(0.5))),
+                     [b.set("제목 누른 창", 0), w.cast("창 최대화", a)],
+                     [b.set("제목 누른 창", a), b.set("제목 누른 시각", timer())])])
         return scripts
 
     def visibility(self, role: str, x: float, y: float) -> list[dict]:
@@ -424,19 +498,31 @@ class Frame:
         fx, fy, _ = FLOAT[a]
         rel = lambda axis, v: b.calc(w.origin(axis, a), "PLUS", v)  # noqa: E731
         floating = [b.block("locate_xy", rel("x", _num(x - fx)), rel("y", _num(y - fy)), None), b.block("show", None)]
+        cx, cy = THEME["window"]["fullscreen_close"]
+        step = THEME["window"]["button_w"] + 4
         if role == "close":
-            full = [b.block("locate_xy", b.number(228), b.number(123), None), b.block("show", None)]
+            full = [b.block("locate_xy", b.number(cx), b.number(cy), None), b.block("show", None)]
+        elif role in ("min", "restore"):
+            k = 1 if role == "min" else 2
+            full = [b.choose(b.state("창 모드", 0),
+                             [b.block("locate_xy", b.number(cx - k * step), b.number(cy), None), b.block("show", None)],
+                             [b.block("hide", None)])]
         else:
             full = [b.block("hide", None)]
+        if role == "restore":
+            floating = [b.block("hide", None)]
         return [w.on("창 보이기"),
-                b.choose(w.is_open(a), [b.choose(b.state("창 모드", 1), full, floating)], [b.block("hide", None)])]
+                b.choose(w.is_open(a), [b.choose(w.full(a), full, floating)], [b.block("hide", None)])]
 
     def drag(self) -> list[dict]:
         """제목 표시줄을 누른 동안 창을 옮긴다 (떠 있는 창만). 제목 표시줄이 무대 안에 남게 제한."""
         w, b, a = self.w, self.w.b, self.app
         mx = lambda: b.block("coordinate_mouse", None, "x", None)  # noqa: E731
         my = lambda: b.block("coordinate_mouse", None, "y", None)  # noqa: E731
-        lim_x, lo_y, hi_y = 240, -135 + 10, 135 - self.hh - TITLE_H
+        # 창 원점 y 아래 끝 = lo_y − hh: 제목 표시줄 아래 끝(원점 + hh)이 독 위 끝보다 위 (W2, 617).
+        # 독 위 끝 = 독 y + 그림 높이 86 × 배율 / 2. 전에는 −125(무대 아래 끝 근처)라 제목 표시줄이 독 뒤로 들어갔다.
+        lo_y = THEME["dock"]["y"] + 86 * THEME["dock"]["scale"] / 2
+        lim_x, hi_y = 240, 135 - self.hh - TITLE_H
         clamp = lambda var, lo, hi: [b.guard(b.compare(b.get(var), "LESS", lo), b.set(var, lo)),  # noqa: E731
                                      b.guard(b.compare(b.get(var), "GREATER", hi), b.set(var, hi))]
         step = ([b.set("드래그 x", b.calc(mx(), "MINUS", b.get("드래그 dx"))),
@@ -446,8 +532,12 @@ class Frame:
                    b.set("창 이동 dy", b.calc(b.get("드래그 y"), "MINUS", w.origin("y", a))),
                    w.set_item("창 x", a, b.get("드래그 x")), w.set_item("창 y", a, b.get("드래그 y")),
                    b.set("창 이동 대상", a), w.cast("창 이동", wait=True)])
-        loop = b.block("repeat_while_true", b.block("is_object_clicked", None), "while", None, bodies=(step,))
-        return [b.guard(b.both(b.state("창 모드", 0), w.state_is(a, 1)),
+        # 떠 있는 창만: 최대화한 창은 끌지 않는다. 두 번 누르기의 두 번째 누르기도 끌기를 시작하므로, 반복 조건에서도 매번 본다
+        # (안 보면 최대화된 뒤에도 마우스를 떼기 전까지 전 위치로 옮겨 전체 화면 창이 밀렸다, Tess 확인).
+        floating = lambda: b.both(b.compare(w.item("창 최대", a), "EQUAL", 0), w.state_is(a, 1))  # noqa: E731
+        loop = b.block("repeat_while_true", b.both(b.block("is_object_clicked", None), floating()), "while", None,
+                       bodies=(step,))
+        return [b.guard(b.both(b.state("창 모드", 0), floating()),
                         b.set("드래그 dx", b.calc(mx(), "MINUS", w.origin("x", a))),
                         b.set("드래그 dy", b.calc(my(), "MINUS", w.origin("y", a))),
                         loop)]
@@ -471,6 +561,22 @@ def entity_size(entity: dict) -> float:
 
 
 SERVICE = ("MusicService", "MusicSpectrumDriver")  # 장면마다 있는 음악 서비스: 옮기지 않는다
+
+
+ROUND_MANIFEST = Path(__file__).resolve().parents[1] / "assets" / "window-round" / "manifest.json"
+SPRITE_TEMPLATE = ("home", "0001_0.png9")  # home의 숨긴 스프라이트 (601 창 관리자와 같은 틀)
+
+
+def round_frame(ctx, app: int, scene: str, name: str, x: float, y: float):
+    """assets/window-round의 앱 그림으로 창 틀 스프라이트를 만든다. 그림 2픽셀 = 무대 1단위."""
+    pictures = json.loads(ROUND_MANIFEST.read_text(encoding="utf-8"))["pictures"]
+    k = FLOAT[app][2]
+    pic = f"frame_{round(2 * (2 * (240 * k + 2)))}x{round(2 * (2 * (135 * k + 2) + TITLE_H))}"  # build.py frame_name
+    spec = pictures.get(pic)
+    ctx.expect(spec is not None, f"둥근 창 그림 {pic} 없음: assets/window-round/build.py로 만드세요")
+    sc = ctx.new_object_from(*SPRITE_TEMPLATE, scene, name, x=x, y=y, scaleX=0.5, scaleY=0.5, visible=False,
+                             picture={f: spec[f] for f in ("filename", "width", "height")})
+    return sc
 
 
 def make_window(ctx, app: int, scene: str, *, rename=lambda n: n, windowed=None, before: str | None = None,

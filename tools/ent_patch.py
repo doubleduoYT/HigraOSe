@@ -25,7 +25,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ent_privacy as P  # noqa: E402
@@ -33,6 +33,22 @@ import ent_privacy as P  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PATCH_DIR = ROOT / "patches"
 ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+WINDOW_TEMPLATE_SHA256 = "3cff1aee69d36255e8bfdf8792d321af93af12effa177700f1441608a4c5748b"
+WINDOW_TEMPLATE_TYPES = frozenset({"change_object_index", "delete_clone"})
+
+# Serialized dropdown slots from EntryJS's start, moving and calc blocks.
+OBJECT_REF_SLOTS = {
+    "check_object_property": (0, ()),
+    "switch_scope": (0, ()),
+    "check_block_execution": (0, ()),
+    "create_clone": (0, ("self",)),
+    "locate": (0, ("mouse",)),
+    "locate_object_time": (1, ("mouse",)),
+    "see_angle_object": (0, ("mouse",)),
+    "coordinate_object": (1, ("self",)),
+    "distance_something": (1, ("mouse",)),
+}
+
 
 
 class PatchError(Exception):
@@ -54,6 +70,23 @@ def iter_blocks(blocks: list) -> Iterator[tuple[dict, list | None, int]]:
     for i, b in enumerate(blocks):
         if isinstance(b, dict) and "type" in b:
             yield from _walk(b, blocks, i)
+
+
+def native_target(block: dict) -> tuple[int, str, str, Any] | None:
+    """Return (slot, kind, prefix, ID) for a native scene or object dropdown."""
+    params = block.get("params") or []
+    kind = block["type"]
+    if kind == "start_scene":
+        return 0, "scene", "", params[0] if params else None
+    if kind in OBJECT_REF_SLOTS:
+        index, sentinels = OBJECT_REF_SLOTS[kind]
+        target = params[index] if index < len(params) else None
+        return None if target in sentinels else (index, "object", "", target)
+    if kind == "get_block_count" and params and isinstance(params[0], str):
+        for prefix in ("scene-", "object-"):
+            if params[0].startswith(prefix):
+                return 0, prefix[:-1], prefix, params[0][len(prefix):]
+    return None
 
 
 class Script:
@@ -87,6 +120,7 @@ class Context:
             self.scripts.append(Script(o, "script", aliases.get(label, label)))
         for f in project.get("functions", []):
             self.scripts.append(Script(f, "content", f"func_{f['id']}"))
+        self._window_templates: dict[Path, dict[str, dict]] = {}
         self._counter = 0
         self.log: list[dict] = []
         self._ids = self._all_ids()
@@ -169,6 +203,38 @@ class Context:
             if nid not in self._ids:
                 self._ids.add(nid)
                 return nid
+
+    def template(self, kind: str, *, source: Path | None = None) -> dict:
+        """Copy a native block from the project or import a pinned HG OS 2 block shape."""
+        if source is not None:
+            return self._window_template(kind, Path(source))
+        for script in self.scripts:
+            for thread in script.threads:
+                for block, _, _ in iter_blocks(thread):
+                    if block["type"] == kind:
+                        return self.clone(block)
+        raise PatchError(f"프로젝트에 블록 템플릿이 없음: {kind}")
+
+    def _window_template(self, kind: str, source: Path) -> dict:
+        self.expect(kind in WINDOW_TEMPLATE_TYPES, f"외부 블록 템플릿으로 허용되지 않은 유형: {kind}")
+        if source not in self._window_templates:
+            self.expect(P.sha256_file(source) == WINDOW_TEMPLATE_SHA256, "HG OS 2 블록 원본 SHA-256이 다름")
+            project = P.loads_preserving(P.read_project_bytes(source))
+            shapes = {}
+            for obj in project["objects"]:
+                for thread in P.loads_preserving(obj["script"].encode("utf-8")):
+                    for block, _, _ in iter_blocks(thread):
+                        key = block["type"]
+                        if key in WINDOW_TEMPLATE_TYPES and key not in shapes and not block["statements"]:
+                            shape = copy.deepcopy(block)
+                            shape["params"] = [None] * len(block["params"])
+                            if "extensions" in shape:
+                                shape["extensions"] = []
+                            shapes[key] = shape
+            self._window_templates[source] = shapes
+        shapes = self._window_templates[source]
+        self.expect(kind in shapes, f"HG OS 2 원본에서 블록 템플릿을 찾을 수 없음: {kind}")
+        return self.clone(shapes[kind])
 
     def clone(self, block: dict) -> dict:
         """깊은 복사 + 블록마다 새 ID."""
@@ -291,6 +357,111 @@ class Context:
         self.expect(len(hits) == 1, f"신호 '{name}': {len(hits)}개")
         return hits[0]
 
+    def add_scene(self, name: str, *, template: str, before: str | None = None) -> str:
+        """Copy existing scene metadata and insert the new, empty scene in order."""
+        self.expect(bool(name) and name not in self.scenes.values(), f"장면 {name} 이미 있음 또는 이름 없음")
+        scenes = self.project["scenes"]
+        template_id = self.scene_id(template)
+        before_id = self.scene_id(before) if before is not None else None
+        self._ids.update(self.scenes)
+        self._ids.update(f["id"] for f in self.project.get("functions", []))
+        new_id = self.new_id()
+        scene = copy.deepcopy(next(scene for scene in scenes if scene["id"] == template_id))
+        scene.update(id=new_id, name=name)
+        position = next((i for i, scene in enumerate(scenes) if scene["id"] == before_id), len(scenes))
+        scenes.insert(position, scene)
+        self.scenes[new_id] = name
+        self.log.append({"patch": self.patch_id, "where": name, "action": "add_scene", "block": new_id})
+        return new_id
+
+    def delete_scene(self, name: str) -> None:
+        """Remove an empty scene. Final integrity checks reject surviving scene references."""
+        scene_id = self.scene_id(name)
+        self.expect(len(self.scenes) > 1, "마지막 장면은 삭제할 수 없음")
+        self.expect(not any(obj["scene"] == scene_id for obj in self.project["objects"]),
+                    f"장면 {name}에 오브젝트가 남아 있음")
+        self.project["scenes"][:] = [scene for scene in self.project["scenes"] if scene["id"] != scene_id]
+        del self.scenes[scene_id]
+        self.log.append({"patch": self.patch_id, "where": name, "action": "delete_scene", "block": scene_id})
+
+    def remap_references(self, script: Script, *, scene_refs: dict[str, str] | None = None,
+                         object_refs: dict[str, str] | None = None) -> None:
+        """Remap explicit scene and object IDs in native dropdown slots, including nested blocks."""
+        scene_refs, object_refs = scene_refs or {}, object_refs or {}
+        self.expect(set(scene_refs.values()) <= self.scenes.keys(), "장면 참조의 새 대상이 없음")
+        self.expect(set(object_refs.values()) <= {obj["id"] for obj in self.project["objects"]},
+                    "오브젝트 참조의 새 대상이 없음")
+        for thread in script.threads:
+            for block, _, _ in iter_blocks(thread):
+                ref = native_target(block)
+                if ref is None:
+                    continue
+                index, kind, prefix, old = ref
+                mapping = scene_refs if kind == "scene" else object_refs
+                if isinstance(old, str) and old in mapping and mapping[old] != old:
+                    block["params"][index] = prefix + mapping[old]
+                    self.touch(script, "remap_reference", block["id"], block["type"])
+
+    def _object_position(self, scene_id: str, before: str | None) -> int:
+        objects = self.project["objects"]
+        positions = [i for i, obj in enumerate(objects) if obj["scene"] == scene_id]
+        if before is not None:
+            matches = [i for i in positions if objects[i]["name"] == before]
+            self.expect(len(matches) == 1, f"{self.scenes[scene_id]} › {before}: {len(matches)}개")
+            return matches[0]
+        return positions[-1] + 1 if positions else len(objects)
+
+    def move_object(self, scene: str, name: str, dest_scene: str, *, new_name: str | None = None,
+                    before: str | None = None,
+                    scene_refs: dict[str, str] | None = None,
+                    object_refs: dict[str, str] | None = None,
+                    transform: Callable[[dict], None] | None = None) -> Script:
+        """Move an object without changing its ID, scoped variables or resources."""
+        script = self.object(scene, name)
+        owner = script.owner
+        dest_id = self.scene_id(dest_scene)
+        objects = self.project["objects"]
+        target_name = owner["name"] if new_name is None else new_name
+        self.expect(bool(target_name) and not any(
+            obj is not owner and obj["scene"] == dest_id and obj["name"] == target_name for obj in objects
+        ), f"{dest_scene} › {target_name} 이미 있음 또는 이름 없음")
+        position = self._object_position(dest_id, before)
+        if transform is not None:
+            entity = copy.deepcopy(owner["entity"])
+            transform(entity)
+        self.remap_references(script, scene_refs=scene_refs, object_refs=object_refs)
+        old_position = next(i for i, obj in enumerate(objects) if obj is owner)
+        objects.pop(old_position)
+        objects.insert(position - (old_position < position), owner)
+        owner.update(scene=dest_id, name=target_name)
+        if transform is not None:
+            owner["entity"] = entity
+        script.label = f"{dest_scene} › {owner['name']}"
+        self.log.append({"patch": self.patch_id, "where": script.label, "action": "move_object",
+                         "block": owner["id"], "detail": scene})
+        return script
+
+    def remove_object(self, scene: str, name: str) -> None:
+        """Remove an object whose scoped variables have already been handled by the patch."""
+        script = self.object(scene, name)
+        object_id = script.owner["id"]
+        self.expect(not any(var.get("object") == object_id for var in self.project["variables"]),
+                    f"{script.label}: 오브젝트 변수 또는 리스트가 남아 있음")
+        self.project["objects"].remove(script.owner)
+        self.scripts.remove(script)
+        self.log.append({"patch": self.patch_id, "where": script.label, "action": "remove_object",
+                         "block": object_id})
+
+    def clone_textbox(self, scene: str, name: str, dest_scene: str, new_name: str, *,
+                      text: str, before: str | None = None, **entity: Any) -> Script:
+        """Create a script-free text box from a native Entry text-box template."""
+        template = self.object(scene, name).owner
+        self.expect(template.get("objectType") == "textBox", f"{scene} › {name}: 글상자 템플릿 아님")
+        self.expect("text" in template.get("entity", {}), "글상자 entity.text가 없음")
+        script = self.clone_object(scene, name, dest_scene, new_name, before=before, text=text, **entity)
+        script.owner["text"] = text
+        return script
+
     def clone_object(self, scene: str, name: str, dest_scene: str, new_name: str,
                      keep_script: bool = False, before: str | None = None, **entity: Any) -> Script:
         """오브젝트를 복제해 dest_scene에 넣는다. 모양·소리 파일은 같은 자원을 쓰고 ID만 새로 준다.
@@ -325,16 +496,7 @@ class Context:
             obj["script"] = P.dumps_preserving(tree).decode("utf-8")
         else:
             obj["script"] = "[]"
-        objs = self.project["objects"]
-        in_scene = [i for i, o in enumerate(objs) if o["scene"] == dest_id]
-        self.expect(bool(in_scene), f"장면 {dest_scene}에 오브젝트가 없음")
-        if before is not None:
-            hits = [i for i in in_scene if objs[i]["name"] == before]
-            self.expect(len(hits) == 1, f"{dest_scene} › {before}: {len(hits)}개")
-            pos = hits[0]
-        else:
-            pos = in_scene[-1] + 1
-        objs.insert(pos, obj)
+        self.project["objects"].insert(self._object_position(dest_id, before), obj)
         script = Script(obj, "script", f"{dest_scene} › {new_name}")
         script.dirty = True
         self.scripts.append(script)
@@ -342,38 +504,28 @@ class Context:
                          "block": obj["id"], "detail": f"from {scene} › {name}"})
         return script
 
-    def move_object(self, scene: str, name: str, dest_scene: str, *, new_name: str | None = None,
-                    before: str | None = None, transform=None) -> Script:
-        """오브젝트를 ID 그대로 다른 장면으로 옮긴다. 다른 스크립트의 오브젝트 참조는 그대로 유효하다.
-
-        before: dest_scene 안에서 이 이름의 오브젝트 바로 앞. 없으면 장면의 마지막 오브젝트 뒤.
-        transform(entity): entity를 고치는 함수 (창 좌표로 옮길 때).
-        """
-        script = self.object(scene, name)
+    def new_object_from(self, scene: str, name: str, dest_scene: str, new_name: str, *,
+                        picture: dict, before: str | None = None, **entity: Any) -> Script:
+        """Clone a native sprite and replace its appearance with a checked manifest picture."""
+        template = self.object(scene, name).owner
+        pictures = (template.get("sprite") or {}).get("pictures") or []
+        self.expect(template.get("objectType") == "sprite" and bool(pictures),
+                    f"{scene} › {name}: 모양이 있는 오브젝트 템플릿 필요")
+        filename, width, height = picture["filename"], picture["width"], picture["height"]
+        source = next((pic for pic in pictures if pic["id"] == template.get("selectedPictureId")), pictures[0])
+        self.expect(isinstance(source.get("dimension"), dict), "모양 크기 템플릿 없음")
+        image, _ = picture_paths(filename)
+        script = self.clone_object(scene, name, dest_scene, new_name, before=before, **entity)
         obj = script.owner
-        dest_id = self.scene_id(dest_scene)
-        new_name = new_name or name
-        self.expect(not any(o["scene"] == dest_id and o["name"] == new_name for o in self.project["objects"]),
-                    f"{dest_scene} › {new_name} 이미 있음")
-        objs = self.project["objects"]
-        objs.remove(obj)
-        in_scene = [i for i, o in enumerate(objs) if o["scene"] == dest_id]
-        self.expect(bool(in_scene), f"장면 {dest_scene}에 오브젝트가 없음")
-        if before is not None:
-            hits = [i for i in in_scene if objs[i]["name"] == before]
-            self.expect(len(hits) == 1, f"{dest_scene} › {before}: {len(hits)}개")
-            pos = hits[0]
-        else:
-            pos = in_scene[-1] + 1
-        obj["scene"] = dest_id
-        obj["name"] = new_name
-        if transform is not None:
-            transform(obj["entity"])
-        objs.insert(pos, obj)
-        script.label = f"{dest_scene} › {new_name}"
-        script.dirty = True
-        self.log.append({"patch": self.patch_id, "where": script.label, "action": "move_object",
-                         "block": obj["id"], "detail": f"from {scene} › {name}"})
+        replacement = copy.deepcopy(source)
+        replacement.update(id=self.new_id(), filename=filename, fileurl=image, imageType="png")
+        replacement["dimension"].update(width=width, height=height)
+        obj["sprite"]["pictures"] = [replacement]
+        obj["sprite"]["sounds"] = []
+        obj["selectedPictureId"] = replacement["id"]
+        appearance = {"width": width, "height": height, "regX": width / 2, "regY": height / 2}
+        obj["entity"].update({key: value for key, value in appearance.items()
+                              if key in obj["entity"] and key not in entity})
         return script
 
     def add_thread(self, script: Script, blocks: list[dict]) -> None:
@@ -449,25 +601,45 @@ def apply_patches(project: dict, mods: list, legacy_scenes: frozenset[str] = fro
                   aliases: dict[str, str] | None = None) -> list[dict]:
     log: list[dict] = []
     allowed = duplicate_block_ids(project)
+    existing_object_issues = set(object_reference_issues(project))
     for mod in mods:
         # NATIVE_NAMES = True: 이 버전의 실제 오브젝트 이름으로 쓴 패치라 별칭을 쓰지 않음
         ctx = Context(project, mod.ID, legacy_scenes, None if getattr(mod, "NATIVE_NAMES", False) else aliases)
         mod.apply(ctx)
         ctx.flush()
         log.extend(ctx.log)
-    check_integrity(project, allowed)
+    check_integrity(project, allowed, allowed_object_issues=existing_object_issues)
     return log
 
 
-def check_integrity(project: dict, allowed_dups: set[str] | frozenset = frozenset()) -> None:
+def object_reference_issues(project: dict) -> Iterator[tuple[str, str, str, str]]:
+    """Yield owner, block, kind and target for unresolved native object dropdowns."""
+    object_ids = {obj["id"] for obj in project["objects"]}
+    sources = [(obj["id"], obj["script"]) for obj in project["objects"]]
+    sources += [(f["id"], f["content"]) for f in project.get("functions", [])]
+    for owner, src in sources:
+        for thread in json.loads(src):
+            for block, _, _ in iter_blocks(thread):
+                ref = native_target(block)
+                if ref is not None and ref[1] == "object":
+                    target = ref[3]
+                    if not isinstance(target, str) or target not in object_ids:
+                        yield owner, block["id"], block["type"], target if isinstance(target, str) else ""
+
+
+def check_integrity(project: dict, allowed_dups: set[str] | frozenset = frozenset(), *,
+                    allowed_object_issues: set[tuple[str, str, str, str]] | frozenset = frozenset()) -> None:
     """패치 뒤 기본 무결성: 블록 ID 중복 없음(입력에 이미 있던 중복 `allowed_dups`만 허용),
     함수·변수·장면 참조가 존재."""
     funcs = {f["id"] for f in project.get("functions", [])}
     var_ids = {v["id"] for v in project["variables"]}
     scenes = {s["id"] for s in project["scenes"]}
+    if len(scenes) != len(project["scenes"]):
+        raise PatchError("장면 ID 중복")
     msgs = {m["id"] for m in project.get("messages") or []}
     obj_ids = [o["id"] for o in project["objects"]]
-    if len(set(obj_ids)) != len(obj_ids):
+    object_id_set = set(obj_ids)
+    if len(object_id_set) != len(obj_ids):
         raise PatchError("오브젝트 ID 중복")
     for o in project["objects"]:
         if o["scene"] not in scenes:
@@ -476,8 +648,9 @@ def check_integrity(project: dict, allowed_dups: set[str] | frozenset = frozense
         if o.get("selectedPictureId") and o["selectedPictureId"] not in pics:
             raise PatchError(f"오브젝트 {o['id']}: 선택된 모양이 없음")
     seen: set[str] = set()
-    sources = [o["script"] for o in project["objects"]] + [f["content"] for f in project.get("functions", [])]
-    for src in sources:
+    sources = [(o["id"], o["script"]) for o in project["objects"]]
+    sources += [(f["id"], f["content"]) for f in project.get("functions", [])]
+    for owner, src in sources:
         for th in json.loads(src):
             for b, _, _ in iter_blocks(th):
                 if b["id"] in seen and b["id"] not in allowed_dups:
@@ -488,8 +661,14 @@ def check_integrity(project: dict, allowed_dups: set[str] | frozenset = frozense
                     raise PatchError(f"없는 함수 호출: {t}")
                 if t in ("get_variable", "set_variable", "change_variable") and b["params"][0] not in var_ids:
                     raise PatchError(f"없는 변수 참조: {b['id']}")
-                if t == "start_scene" and b["params"][0] not in scenes:
-                    raise PatchError(f"없는 장면: {b['id']}")
+                ref = native_target(b)
+                if ref is not None:
+                    _, kind, _, target = ref
+                    valid_ids = scenes if kind == "scene" else object_id_set
+                    if not isinstance(target, str) or target not in valid_ids:
+                        key = (owner, b["id"], t, target if isinstance(target, str) else "")
+                        if kind == "scene" or key not in allowed_object_issues:
+                            raise PatchError(f"없는 {kind} 참조: {b['id']} ({t})")
                 if t in ("message_cast", "message_cast_wait") and isinstance(b["params"][0], str) and b["params"][0] not in msgs:
                     raise PatchError(f"없는 신호 보냄: {b['id']}")
                 if t == "when_message_cast" and isinstance(b["params"][1], str) and b["params"][1] not in msgs:
@@ -514,8 +693,7 @@ def load_pipeline(patch_dir: Path) -> dict:
         raise PatchError("pipeline.json 단계 이름·패치 ID 중복")
     previous = set()
     for stage in data["stages"]:
-        if (not stage["patches"] or not stage["name"].isascii()
-                or not stage["name"].isalpha()
+        if (not stage["patches"] or not re.fullmatch(r"[a-zA-Z]+(?:_[a-zA-Z]+)*", stage["name"])
                 or not set(stage.get("requires", [])) <= previous):
             raise PatchError("pipeline.json 단계 또는 의존성 오류")
         previous.add(stage["name"])

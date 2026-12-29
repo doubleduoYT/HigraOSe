@@ -1,0 +1,140 @@
+{
+  "pictures": {
+    "frame_738x458": {
+      "source": "frame_738x458.png",
+      "filename": "47652b513b6cd7c24e9136b20706018b",
+      "sha256": "47652b513b6cd7c24e9136b20706018b37676b9d66d2ef55a432e27339ea3f34",
+      "bytes": 2258,
+      "width": 738,
+      "height": 458
+    },
+    "frame_642x404": {
+      "source": "frame_642x404.png",
+      "filename": "fcb82aab0716eb310d455ac24b11f5d6",
+      "sha256": "fcb82aab0716eb310d455ac24b11f5d659ca20ecd59874fe7e576b0d68f17a95",
+      "bytes": 1876,
+      "width": 642,
+      "height": 404
+    },
+    "frame_488x318": {
+      "source": "frame_488x318.png",
+      "filename": "2311107121d1ddb5e4ea6513e3fff1e6",
+      "sha256": "2311107121d1ddb5e4ea6513e3fff1e681e13c28e73a102a9aae03b25e93ff3e",
+      "bytes": 1305,
+      "width": 488,
+      "height": 318
+    },
+    "frame_536x345": {
+      "source": "frame_536x345.png",
+      "filename": "6757fae07eed32a88c7a118679bc2a17",
+      "sha256": "6757fae07eed32a88c7a118679bc2a17d722755c100ecedbc8282509a35d0edd",
+      "bytes": 1503,
+      "width": 536,
+      "height": 345
+    },
+    "frame_603x383": {
+      "source": "frame_603x383.png",
+      "filename": "3fff38b292b292342e1fa3621d222c1a",
+      "sha256": "3fff38b292b292342e1fa3621d222c1ad76ab2dc514ac17debdd37b5e5eac76c",
+      "bytes": 1741,
+      "width": 603,
+      "height": 383
+    },
+    "launcher_disc": {
+      "source": "launcher_disc.png",
+      "filename": "b263a85389979c0595df1d27d37cc2d1",
+      "sha256": "b263a85389979c0595df1d27d37cc2d10546210b802c4052892104bbdba34315",
+      "bytes": 1328,
+      "width": 292,
+      "height": 292
+    },
+    "launcher_circle": {
+      "source": "launcher_circle.png",
+      "filename": "61194a3278b24f988cbd3adbb110de3e",
+      "sha256": "61194a3278b24f988cbd3adbb110de3ed66d5a1a16f6066c318a959c1a93ed46",
+      "bytes": 324,
+      "width": 60,
+      "height": 60
+    },
+    "tray": {
+      "source": "tray.png",
+      "filename": "5f5dc56af91b134fa7b89974aae29aee",
+      "sha256": "5f5dc56af91b134fa7b89974aae29aee65b4b1e98e1d9d0013c42701d780ed41",
+      "bytes": 422,
+      "width": 280,
+      "height": 60
+    },
+    "toast": {
+      "source": "toast.png",
+      "filename": "5cb8ad7d013605057a75be12ec9c5cf9",
+      "sha256": "5cb8ad7d013605057a75be12ec9c5cf99edd588417b0699c87015c38af958fd4",
+      "bytes": 525,
+      "width": 312,
+      "height": 76
+    },
+    "dock_dot": {
+      "source": "dock_dot.png",
+      "filename": "7f2f0b8d16e5df08d8463dd009e4dd4f",
+      "sha256": "7f2f0b8d16e5df08d8463dd009e4dd4f7510aea81c77e1532f34bba3f53ee13c",
+      "bytes": 109,
+      "width": 8,
+      "height": 8
+    },
+    "icon_calc": {
+      "source": "icon_calc.png",
+      "filename": "b3389a8a527accaa3efe557078202b2f",
+      "sha256": "b3389a8a527accaa3efe557078202b2f8d296e5441b96b0c662ae0e20baaae52",
+      "bytes": 225,
+      "width": 64,
+      "height": 64
+    },
+    "icon_clock": {
+      "source": "icon_clock.png",
+      "filename": "b402615cccf8d22ba8a8128f5fb9e2ef",
+      "sha256": "b402615cccf8d22ba8a8128f5fb9e2ef220bb5dd660f239823a27181dd231f4c",
+      "bytes": 412,
+      "width": 64,
+      "height": 64
+    },
+    "icon_memo": {
+      "source": "icon_memo.png",
+      "filename": "2681b93088d9522bd0fc8f59b8580661",
+      "sha256": "2681b93088d9522bd0fc8f59b8580661e1b57022e40c83e2aa035ac685a70e70",
+      "bytes": 266,
+      "width": 64,
+      "height": 64
+    },
+    "icon_files": {
+      "source": "icon_files.png",
+      "filename": "42aec69e1ff759ac348a8d9c165eb406",
+      "sha256": "42aec69e1ff759ac348a8d9c165eb4060f0f224cee9602154497a9adc46eb9b5",
+      "bytes": 244,
+      "width": 64,
+      "height": 64
+    },
+    "icon_weather": {
+      "source": "icon_weather.png",
+      "filename": "d982f6debcb3394e37f1211864050f04",
+      "sha256": "d982f6debcb3394e37f1211864050f0467f54e83bd9012f022da3e5819c209a7",
+      "bytes": 326,
+      "width": 64,
+      "height": 64
+    },
+    "widget_clock": {
+      "source": "widget_clock.png",
+      "filename": "db32032ce3efae334c5ea3674fde5db9",
+      "sha256": "db32032ce3efae334c5ea3674fde5db985116edf1cf4e159d22542458c316a5e",
+      "bytes": 565,
+      "width": 300,
+      "height": 124
+    },
+    "widget_weather": {
+      "source": "widget_weather.png",
+      "filename": "e0653c6949512fb40894cd4ea97083c9",
+      "sha256": "e0653c6949512fb40894cd4ea97083c94c173e196d139ee2b3f743e0ae145421",
+      "bytes": 458,
+      "width": 300,
+      "height": 80
+    }
+  }
+}

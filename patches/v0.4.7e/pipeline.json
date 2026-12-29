@@ -28,7 +28,8 @@
         "v047-boot-entrybot-bad-repeat",
         "v047-welcome-guest-greeting",
         "v047-shell-scene-targets",
-        "v047-restore-music-service"
+        "v047-restore-music-service",
+        "v047-boot-loading-bar"
       ]
     },
     {
@@ -170,10 +171,27 @@
         "v047-window-music",
         "v047-window-phone",
         "v047-window-messages",
+        "v047-window-widgets",
         "v047-window-settings",
         "v047-window-power",
         "v047-window-hgai",
-        "v047-window-animation"
+        "v047-window-small-apps",
+        "v047-window-files",
+        "v047-window-weather",
+        "v047-window-animation",
+        "v047-window-dock-front",
+        "v047-window-shell-lines",
+        "v047-window-dock-compact",
+        "v047-window-launcher",
+        "v047-window-round-fit",
+        "v047-window-system-tray",
+        "v047-window-date-events",
+        "v047-window-maximize",
+        "v047-window-motion",
+        "v047-window-anim-toggle",
+        "v047-shell-fast-print",
+        "v047-window-cleanup",
+        "v050-release-version"
       ],
       "requires": [
         "fixes",
@@ -185,7 +203,8 @@
         "system",
         "input",
         "ui"
-      ]
+      ],
+      "pictures": "assets/window-round/manifest.json"
     }
   ]
 }

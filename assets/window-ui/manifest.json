@@ -1,0 +1,76 @@
+{
+  "pictures": {
+    "frame": {
+      "source": "frame.png",
+      "filename": "954c62c332b49346b78971254a6783b5",
+      "sha256": "954c62c332b49346b78971254a6783b5b30a5d26dcba26b0f8301cd42b896060",
+      "bytes": 2346,
+      "width": 800,
+      "height": 460
+    },
+    "title_bar": {
+      "source": "title_bar.png",
+      "filename": "80f2c3f34e81befadb9ee792528c440a",
+      "sha256": "80f2c3f34e81befadb9ee792528c440a728e5fb14dd090421db69504573ce6b2",
+      "bytes": 365,
+      "width": 800,
+      "height": 40
+    },
+    "frame_medium": {
+      "source": "frame_medium.png",
+      "filename": "57047e7a57940d5878f13e28b6e8cc1c",
+      "sha256": "57047e7a57940d5878f13e28b6e8cc1c1269b1901326e4677f60043ae6e8ee0a",
+      "bytes": 1830,
+      "width": 640,
+      "height": 400
+    },
+    "title_bar_medium": {
+      "source": "title_bar_medium.png",
+      "filename": "c0815b52a805d10f28906f2bd4e052e3",
+      "sha256": "c0815b52a805d10f28906f2bd4e052e375ed8d2cc2a2c40d2a942921c446a614",
+      "bytes": 338,
+      "width": 640,
+      "height": 40
+    },
+    "frame_small": {
+      "source": "frame_small.png",
+      "filename": "746df18f2f4b814fd193208ebfb0578b",
+      "sha256": "746df18f2f4b814fd193208ebfb0578be5db072badff08e6141fa1d4e30480ed",
+      "bytes": 1108,
+      "width": 400,
+      "height": 300
+    },
+    "title_bar_small": {
+      "source": "title_bar_small.png",
+      "filename": "121ffdec76b13274d123c75069d96c00",
+      "sha256": "121ffdec76b13274d123c75069d96c0089392cd06d093a2741b06b525f6785b6",
+      "bytes": 292,
+      "width": 400,
+      "height": 40
+    },
+    "minimize": {
+      "source": "minimize.png",
+      "filename": "ddadc139d482ac3c120abce609e41ef4",
+      "sha256": "ddadc139d482ac3c120abce609e41ef4acaff59bda86e7083551782cce2c36af",
+      "bytes": 199,
+      "width": 36,
+      "height": 36
+    },
+    "close": {
+      "source": "close.png",
+      "filename": "765ca21c2c1b8300f7403e8c68ed47d2",
+      "sha256": "765ca21c2c1b8300f7403e8c68ed47d23c35b9202cc448377771bcd090c6ca34",
+      "bytes": 281,
+      "width": 36,
+      "height": 36
+    },
+    "dock_slot": {
+      "source": "dock_slot.png",
+      "filename": "ecdfe59d0135fa966999ab0f662f39fe",
+      "sha256": "ecdfe59d0135fa966999ab0f662f39fe0ce2841f593967fc143b63f9388922de",
+      "bytes": 301,
+      "width": 76,
+      "height": 72
+    }
+  }
+}
