@@ -17,6 +17,7 @@ Tess(EntryJS 4.0.22)에서 40글자를 키 사이 30ms로 치면 1초 동안 아
 3. 키 대기열 소비자: 이어진 보통 글자는 한 묶음(최대 64글자)으로, 이어진 지우기는 한 번에 (batch_keys).
 4. 긴 줄 접기: 한 줄이 COLS(96)글자가 되면 줄을 바꾼다 (창 오른쪽 밖으로 나가 앞 글자만 보이던 것).
 5. 줄 나눔(рд)이 있는 출력도 빠르게: 지우기·탭이 없으면 줄마다 한 번에 (help 같은 긴 출력이 글자마다 한 프레임이었다).
+6. 셸 창을 닫았다 열면 엔터가 안 먹던 것(소비자가 둘이 됨) 고침.
 """
 import sys
 from pathlib import Path
@@ -226,4 +227,23 @@ def batch_keys(ctx, b):
     one = body[1:]
     body[1:] = [b.choose(b.both(printable(), accepting()), collect,
                          [b.choose(b.both(is_bs(), accepting()), erase, one)])]
+    # 6. 창을 닫았다 열면 소비자가 둘이 되던 것 (2026-12-29, window-demo HIGRA_QUICK=reopen으로 재현, 622 전에도 있었다):
+    #    예전 소비자는 "대기열에 키가 올 때까지 기다리기"에 멈춰 있어 반복 조건(창 열림·창 세대)을 다시 보지 않는다.
+    #    다시 열면 새 소비자와 함께 둘이 엔터의 10·13을 하나씩 가져가 `키보드 입력`을 서로 덮어써 명령이 실행되지 않았다.
+    #    기다리기는 "키가 오거나 창이 바뀜"까지로 하고, 바뀌었으면 처리하지 않는다(그다음 반복 조건에서 끝남).
+    ctx.expect(loop["type"] == "repeat_while_true", "소비자가 창 반복이 아님")
+    cond = loop["params"][0]
+    flip_op = {"GREATER": "LESS_OR_EQUAL", "EQUAL": "NOT_EQUAL", "LESS": "GREATER_OR_EQUAL", "NOT_EQUAL": "EQUAL",
+               "GREATER_OR_EQUAL": "LESS", "LESS_OR_EQUAL": "GREATER", "AND": "OR", "OR": "AND"}
+
+    def negate(e):
+        e = ctx.clone(e)
+        for blk, _, _ in iter_blocks([e]):
+            if blk["type"] in ("boolean_and_or", "boolean_basic_operator"):
+                ctx.expect(blk["params"][1] in flip_op, f"뒤집을 수 없는 연산 {blk['params'][1]}")
+                blk["params"][1] = flip_op[blk["params"][1]]
+        return e
+    ctx.expect(body[0]["type"] == "wait_until_true", "소비자 기다리기 모양이 다름")
+    body[0]["params"][0] = b.either(b.compare(b.size(QUEUE), "GREATER", 0), negate(cond))
+    body[1:] = [b.guard(ctx.clone(cond), *body[1:])]
     ctx.touch(keyb, "replace", consumers[0][0]["id"], "보통 글자는 묶어서 한 번에")

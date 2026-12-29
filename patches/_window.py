@@ -41,7 +41,7 @@ COLORS = THEME["window"]["colors"]
 FONT = THEME["font"]
 
 LISTS = ("창 열림", "창 x", "창 y", "창 배율", "창 층", "창 세대", "창 최대")  # 창 최대: 1이면 전체 화면으로 연 창(617)
-VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
+VARS = ("활성 창", "창 대상", "창 층 대상", "창 층 i", "창 층 최대", "창 이동 대상", "창 이동 dx", "창 이동 dy",
         "창 모드", "드래그 dx", "드래그 dy", "드래그 x", "드래그 y", "창 관리 중", "시작 창", "제목 누른 창", "제목 누른 시각",
         "창 최대화 중", "창 애니 건너뛰기")  # 620: 최대화 중이면 닫기 애니 안 함, 아이콘 열기 애니가 이미 돌았으면 복원 애니 안 함
 GLOBAL_MSGS = ("창 층 올리기", "창 보이기", "창 이동", "창 애니 사라짐")
@@ -349,11 +349,18 @@ class Window:
         for a in apps:
             fx, fy, fs = FLOAT[a]
 
-            def raise_(a=a):
+            # 층 값은 앱마다 리스트 `창 층 차례 N`에 두고 반복으로 차례로 보낸다 (예전에는 층마다 블록을 풀어 써서
+            # 창 열기·앞으로 스레드마다 수십 쌍이 들어가 project.json이 320 KB 커졌다, 2026-12-29 크기 줄이기).
+            order = f"창 층 차례 {a}"
+            if order not in {v["name"] for v in self.ctx.project["variables"]}:
+                self.ctx.add_list(LIST_TEMPLATE, order, [str(layer) for layer in layers])
+
+            def raise_(a=a, order=order):
                 return ([b.change("창 층 최대", 1), self.set_item("창 층", a, b.get("창 층 최대")), b.set("활성 창", a),
-                         b.set("창 대상", a)]
-                        + [blk for layer in layers for blk in (b.set("창 층 대상", str(layer)),
-                                                                self.cast("창 층 올리기", wait=True))]
+                         b.set("창 대상", a), b.set("창 층 i", 0),
+                         b.block("repeat_basic", b.size(order), None, bodies=([
+                             b.change("창 층 i", 1), b.set("창 층 대상", b.item(order, b.get("창 층 i"))),
+                             self.cast("창 층 올리기", wait=True)],))]
                         + [b.set("창 대상", 0), b.set("창 층 대상", str(LAYER_TOP)), self.cast("창 층 올리기", wait=True)])
             # 창 열기: 닫힘 → 위치 정하고 앱 시작, 최소화 → 무대 안으로 되돌림, 열림 → 앞으로만
             place = b.choose(self.full(a),
@@ -475,12 +482,12 @@ class Frame:
         ctx.add_thread(scripts["min"], [b.block("when_object_click", None), w.cast("창 최소화", a)])
         ctx.add_thread(scripts["title"], click(*self.drag()))
         ctx.add_thread(scripts["restore"], [b.block("when_object_click", None), w.cast("창 최대화", a)])
-        # 제목 표시줄 두 번 누르기(0.4초 안) = 최대화 (617). 엔트리에는 두 번 누르기 이벤트가 없어 시각을 잰다.
+        # 제목 표시줄 두 번 누르기(0.5초 안, 윈도 기본값과 같음) = 최대화 (617). 엔트리에는 두 번 누르기 이벤트가 없어 시각을 잰다.
         timer = b.clock  # 프로젝트 타이머 값
         ctx.add_thread(scripts["title"], [
             b.block("when_object_click", None),
             b.choose(b.both(b.state("제목 누른 창", a),
-                            b.compare(b.calc(timer(), "MINUS", b.get("제목 누른 시각")), "LESS", b.number(0.4))),
+                            b.compare(b.calc(timer(), "MINUS", b.get("제목 누른 시각")), "LESS", b.number(0.5))),
                      [b.set("제목 누른 창", 0), w.cast("창 최대화", a)],
                      [b.set("제목 누른 창", a), b.set("제목 누른 시각", timer())])])
         return scripts

@@ -237,18 +237,21 @@ try {
   }
 
   // 부팅 → welcome → home (부팅·환영은 실제로 보여 준다, 오래 걸리면 장면을 바로 고른다)
-  { // 로딩 막대(506): 처음 보일 때 비어 있고(1~몇 번 모양) 차례로 차며, 끝에는 사라진다
+  // 로딩 막대(506): 처음 보일 때 비어 있고(1~몇 번 모양) 차례로 차며, 끝에는 사라진다. 다시 켤 때(reboot)도 같은지 본다
+  async function sampleBar(label, minMs = 6000) {
     const bar = project.objects.find((o) => o.scene === sceneId("boot") && o.name === "ldBar1")?.id;
     const seen = []; const t0 = Date.now();
     const inBoot = () => page.evaluate(() => globalThis.Entry?.scene?.selectedScene?.name ?? "boot").catch(() => "boot");
-    while (bar && Date.now() - t0 < 20_000 && (Date.now() - t0 < 6000 || await inBoot() === "boot")) {
+    while (bar && Date.now() - t0 < 25_000 && (Date.now() - t0 < minMs || await inBoot() === "boot")) {
       const s = await page.evaluate((id) => { const o = globalThis.Entry?.container?.getObject(id); if (!o) return null;
         const e = o.entity; return [e.getVisible(), parseInt(e.picture?.name ?? "0"), Math.round((e.effect?.alpha ?? 1) * 100) / 100]; }, bar).catch(() => null);
       if (s && s[0]) seen.push(s); await page.waitForTimeout(80); }
-    log("로딩 막대", seen.length, "번 보임, 처음", JSON.stringify(seen[0]), "끝", JSON.stringify(seen[seen.length - 1]));
-    if (seen.length && seen[0][1] > 30) fail(`로딩 막대가 ${seen[0][1]}번 모양부터 보임`);
-    if (seen.some((x, i) => i > 0 && x[1] + 2 < seen[i - 1][1])) fail("로딩 막대가 줄어듦");
+    log(label, seen.length, "번 보임, 처음", JSON.stringify(seen[0]), "끝", JSON.stringify(seen[seen.length - 1]));
+    if (seen.length && seen[0][1] > 30) fail(`${label}: ${seen[0][1]}번 모양부터 보임`);
+    if (seen.some((x, i) => i > 0 && x[1] + 2 < seen[i - 1][1])) fail(`${label}: 줄어듦`);
+    return seen;
   }
+  await sampleBar("로딩 막대");
   await snap("boot");
   if (process.env.HIGRA_QUICK === "boot") throw new Error("HIGRA_QUICK=boot: 여기서 멈춤 (조사용)");
   const atScene = () => page.evaluate(() => Entry.scene.selectedScene.name);
@@ -281,6 +284,26 @@ try {
   }
   { const box = await canvas.boundingBox(); if (!box || Math.round(box.width) !== 960) fail(`무대 너비 ${box?.width} (기대 960: 디버그 창 등으로 줄어듦)`); }
 
+  // 날짜 이벤트 (625): 오늘 날짜를 이벤트 리스트에 잠시 넣고 확인 신호 → 616 알림에 그 제목이 나오는지, 하루 한 번인지
+  async function dateEvent() { if (!project.messages.some((m) => m.name === "날짜 이벤트 확인")) return;
+    const key = await page.evaluate(() => { const d = new Date(); return `${d.getMonth() + 1}-${d.getDate()}`; });
+    const addRow = (vals) => page.evaluate(([ids, vals]) => ids.forEach((id, k) => Entry.variableContainer.getList(id).appendValue(vals[k])),
+      [[listId("날짜 이벤트 날"), listId("날짜 이벤트 제목"), listId("날짜 이벤트 본문")], vals]);
+    const toastText = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj("알림 제목"));
+    log("날짜 이벤트 키", key); await addRow([key, "시험 이벤트", "오늘 날짜로 넣은 시험 줄"]); log("날짜 이벤트 줄 넣음");
+    await page.evaluate((id) => Entry.variableContainer.getVariable(id).setValue(""), varId("날짜 이벤트 본 날"));
+    log("날짜 이벤트 본 날 비움");
+    const before = Number(await page.evaluate((id) => Entry.variableContainer.getVariable(id).getValue(), varId("트레이 알림 수"))); log("알림 수", before);
+    await page.evaluate(() => { Entry.engine.raiseMessage(Entry.variableContainer.messages_.find((m) => m.name === "날짜 이벤트 확인").id); });
+    await page.waitForTimeout(1200); const shown = await toastText(); await snap("date-event");
+    await page.evaluate(() => { Entry.engine.raiseMessage(Entry.variableContainer.messages_.find((m) => m.name === "날짜 이벤트 확인").id); });
+    await page.waitForTimeout(800);
+    const after = Number(await page.evaluate((id) => Entry.variableContainer.getVariable(id).getValue(), varId("트레이 알림 수")));
+    log("날짜 이벤트", key, JSON.stringify(shown), "알림 수", before, "→", after);
+    if (shown !== "시험 이벤트") fail(`날짜 이벤트 알림 "${shown}"`);
+    if (after !== before + 1) fail(`날짜 이벤트가 하루 한 번이 아님 (${before} → ${after})`);
+  }
+  if (process.env.HIGRA_QUICK === "date") { await dateEvent(); throw new Error("HIGRA_QUICK=date: 여기서 멈춤 (조사용)"); }
   // 셸 창
   await press("shellIcon"); await page.waitForTimeout(120); await snap("shell-opening"); await waitOpen(1); await page.waitForTimeout(1500); await snap("shell-open"); await checkBounds(1, "shell-open");
   for (const [cmd, t] of [["help", 9000], ["neofetch", 7000]]) { await page.keyboard.type(cmd, { delay: 70 }); await page.keyboard.press("Enter"); await page.waitForTimeout(t); }
@@ -316,6 +339,15 @@ try {
       const sec = (Date.now() - t0) / 1000; log(`출력 ${cmd}`, sec.toFixed(2), "초");
       if (sec > 3) fail(`${cmd} 출력이 느림 (${sec.toFixed(1)}초)`); }
     await snap("shell-long"); }
+  if (process.env.HIGRA_QUICK === "reopen") {  // 조사용: 셸 닫고 다시 열어 명령
+    const scr = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj("셸 screen"));
+    const dump = async (t) => log(t, JSON.stringify(await page.evaluate((ids) => Object.fromEntries(ids.map(([n, id]) => [n, Entry.variableContainer.getVariable(id)?.getValue?.() ?? Entry.variableContainer.getList(id)?.getArray().map((x) => x.data).join(",")])), [["활성", varId("셸 활성화")], ["잠금", varId("셸 출력 잠금")], ["대기열", listId("셸 키 대기열")], ["입력줄", varId("셸 입력줄")], ["장면전환", varId("셸 장면 전환")], ["명령잠금", varId("셸 명령 잠금")], ["CR", varId("셸 CR 무시")], ["타자기", varId("타자기 모드")]])));
+    await press("창 닫기 1"); await page.waitForTimeout(2500); await dump("닫은 뒤");
+    await press("shellIcon"); await waitOpen(1); await page.waitForTimeout(2500); await dump("다시 연 뒤");
+    await page.keyboard.type("pwd", { delay: 70 }); await page.waitForTimeout(500); await dump("pwd 친 뒤");
+    await page.keyboard.press("Enter"); await page.waitForTimeout(2000); await dump("Enter 뒤");
+    log("화면 끝", JSON.stringify((await scr()).slice(-80)));
+    throw new Error("HIGRA_QUICK=reopen: 여기서 멈춤 (조사용)"); }
   if (process.env.HIGRA_QUICK === "shell") throw new Error("HIGRA_QUICK=shell: 여기서 멈춤 (조사용)");
   // 제목 표시줄 끌기
   { const [x, y] = await where("창 제목 1"); const [px, py] = await toPage(x, y); const [qx, qy] = await toPage(x - 40, y - 10);
@@ -324,7 +356,10 @@ try {
   // 최대화(617): 제목 표시줄 두 번 누르기 → 전체 화면, 독 숨김 → 복귀 단추로 되돌리기
   if (obj("창 복귀 1")) {
     const item2 = (list, a) => item(list, a).then(String);
-    await press("창 제목 1"); await page.waitForTimeout(120); await press("창 제목 1");
+    { const [x, y] = await where("창 제목 1"); const [px, py] = await toPage(x, y);  // 같은 자리 두 번 (위치를 다시 재지 않음)
+      await page.mouse.move(px, py, { steps: 4 });
+      for (let k = 0; k < 2; k++) { await page.mouse.down(); await page.waitForTimeout(60); await page.mouse.up(); await page.waitForTimeout(90); }
+      log("double-click 창 제목 1"); }
     await page.waitForTimeout(140); await snap("shell-maximizing");  // 620: 창 모양 판이 커지는 중
     await waitOpen(1); await page.waitForTimeout(1800); await snap("shell-maximized");
     if ((await item2("창 최대", 1)) !== "1") fail("최대화 안 됨");
@@ -580,7 +615,18 @@ try {
     log("날씨 도시 바꾸기", busan, jeju); await snap("weather-city");
     if (busan !== "부산" || jeju !== "제주") fail(`도시 바꾸기 ${busan} ${jeju}`);
   }
+  await dateEvent();
   log("창 상태", JSON.stringify(await page.evaluate((id) => Entry.variableContainer.getList(id).getArray().map((x) => x.data), listId("창 열림"))));
+  // 다시 켜기(reboot): 로딩 막대가 다시 비어서 시작하는지 (506, 사용자 보고 "로딩 바가 잠깐 이상해짐")
+  if (process.env.HIGRA_REBOOT !== "0") {
+    await press("shellIcon"); await waitOpen(1); await page.waitForTimeout(1500);
+    await page.keyboard.type("reboot", { delay: 70 }); await page.keyboard.press("Enter");
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15_000 && (await page.evaluate(() => Entry.scene.selectedScene.name)) !== "boot") await page.waitForTimeout(50);
+    log("reboot 뒤 장면", await page.evaluate(() => Entry.scene.selectedScene.name), ((Date.now() - t0) / 1000).toFixed(1), "초");
+    const seen = await sampleBar("다시 켤 때 로딩 막대", 3000); await snap("rebooted");
+    if (!seen.length) fail("다시 켤 때 로딩 막대가 안 보임");
+  }
 } catch (e) {
   fail("중단: " + e.message); await snap("failed");
 } finally {

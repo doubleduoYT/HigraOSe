@@ -5,7 +5,8 @@ HG OS 2에서 가져온 것은 "날씨 블록으로 기온 보이기"라는 생�
 
 - 위: `◀` 도시 이름 `▶` (서울·부산·대구·인천·광주·대전·울산·세종·강원·제주).
 - 가운데: 오늘 하늘(크게) + 최저/최고. 아래: 내일·모레 카드.
-- 날씨 블록의 지역 값은 고정된 고르기 칸이라 변수로 줄 수 없다 → 도시마다 갈래를 만든다.
+- 지역 코드 블록(get_korea_area_code)만 고르기 칸이라 도시마다 갈래, 데이터 블록은 그 코드 값을 받는다.
+  하늘은 get_day_weather가 주는 한국어 글 그대로(맑음·구름조금·소나기 등).
 - 데이터를 못 받으면 블록은 오류 없이 기본값(최저 0·최고 0, 하늘 검사는 모두 참)을 준다 → 그날 최저·최고가 모두 0이면
   "정보 없음"으로 보인다(가짜 날씨를 보이지 않음, 619와 같은 규칙). Tess는 외부 요청을 막아 이 경우만 확인할 수 있다.
 - 도시를 바꾸면 바로, 아니면 10분마다 다시 받는다.
@@ -30,13 +31,12 @@ WINDOWED = set(range(1, 13))
 CITIES = [("Seoul", "서울"), ("Busan", "부산"), ("Daegu", "대구"), ("Incheon", "인천"), ("Gwangju", "광주"),
           ("Daejeon", "대전"), ("Ulsan", "울산"), ("Sejong", "세종"), ("Gangwon", "강원"), ("Jeju", "제주")]
 DAYS = [("today", "오늘"), ("tomorrow", "내일"), ("After_2_days", "모레")]
-SKY = [("sunny", "맑음"), ("partly_cloudy", "구름조금"), ("cloudy", "흐림"), ("rainy", "비"),
-       ("sleet", "눈비"), ("snowy", "눈")]  # 619와 같은 차례: 처음 맞는 것
 REFRESH = THEME["widgets"]["refresh"]
 
 
 def apply(ctx):
     ctx.add_variable(VAR_TEMPLATE, "날씨 앱 도시", 1)
+    ctx.add_variable(VAR_TEMPLATE, "날씨 앱 지역", 0)
     for _, day in DAYS:
         for part in ("최저", "최고", "하늘"):
             ctx.add_variable(VAR_TEMPLATE, f"날씨 {day} {part}", 0)
@@ -86,24 +86,20 @@ def apply(ctx):
              for (_, day), x in zip(DAYS[1:], (-105, 105))]
     note = textbox("안내", 0, -130, 440, 16, "엔트리 날씨 정보 · 10분마다 새로", 11, colour=C["dim"], bold=False)
 
-    # ---- 받기: 도시마다 갈래 (지역 값은 고르기 칸이라) ----
-    def load(code):
-        out = []
-        for day, label in DAYS:
-            area = lambda: raw("get_korea_area_code", code, "all")  # noqa: E731
-            out += [b.set(f"날씨 {label} 최저", raw("get_day_weather_data", day, area(), "the_lowest_temperature")),
-                    b.set(f"날씨 {label} 최고", raw("get_day_weather_data", day, area(), "the_highest_temperature"))]
-            chain = [b.set(f"날씨 {label} 하늘", text(""))]
-            for key, name in reversed(SKY):
-                chain = [b.choose(raw("check_city_weather", day, code, "all", key),
-                                  [b.set(f"날씨 {label} 하늘", text(name))], chain)]
-            out += chain
-        return out
-    branch = []
+    # ---- 받기: 지역 코드만 도시마다(고르기 칸), 데이터 블록은 코드 값을 받는다 ----
+    # get_day_weather_data·get_day_weather의 지역은 값 칸(엔트리 4.0.22 소스: getValue('LOCATION'))이고
+    # get_day_weather는 하늘을 한국어 글("맑음", "구름조금", "소나기" 등)로 준다. 그래서 도시 수만큼 갈래를 만들 필요가 없다.
+    pick = []
     for i, (code, _) in reversed(list(enumerate(CITIES, 1))):
-        branch = [b.choose(b.state("날씨 앱 도시", i), load(code), branch)] if branch else load(code)
+        set_code = [b.set("날씨 앱 지역", raw("get_korea_area_code", code, "all"))]
+        pick = [b.choose(b.state("날씨 앱 도시", i), set_code, pick)] if pick else set_code
+    load = []
+    for day, label in DAYS:
+        load += [b.set(f"날씨 {label} 최저", raw("get_day_weather_data", day, b.get("날씨 앱 지역"), "the_lowest_temperature")),
+                 b.set(f"날씨 {label} 최고", raw("get_day_weather_data", day, b.get("날씨 앱 지역"), "the_highest_temperature")),
+                 b.set(f"날씨 {label} 하늘", raw("get_day_weather", day, b.get("날씨 앱 지역")))]
     ctx.add_thread(city, [b.block("when_message_cast", None, ctx.message_id("날씨 앱 고침")),
-                          b.set(f"날씨 {DAYS[0][1]} 하늘", text("…"))] + branch)
+                          b.set(f"날씨 {DAYS[0][1]} 하늘", text("…"))] + pick + load)
     ctx.add_thread(city, [start(), refresh(), forever(wait(REFRESH), refresh())])
     names = "".join(f"{n:　<2}" for _, n in CITIES)  # 이름 두 글자씩 (모두 두 글자)
     ctx.expect(all(len(n) == 2 for _, n in CITIES), "도시 이름은 두 글자")

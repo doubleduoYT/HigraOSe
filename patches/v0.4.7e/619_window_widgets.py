@@ -34,8 +34,6 @@ DIM = THEME["apps"]["dim"]
 TEMPLATE = ("home", "창 제목 1")
 SPRITE_TEMPLATE = ("home", "0001_0.png9")
 BACKGROUND = "bg1"                       # home 바탕: 위젯은 이 바로 앞
-SKY = [("sunny", "맑음"), ("partly_cloudy", "구름조금"), ("cloudy", "흐림"), ("rainy", "비"),
-       ("sleet", "눈비"), ("snowy", "눈")]
 WEEK = "일월화수목금토"                   # get_date DAY_OF_WEEK = 0(일요일)–6
 
 
@@ -116,13 +114,11 @@ def apply(ctx):
         write(join(join(join(join(join(date("MONTH"), text("월 ")), date("DAY")), text("일 ")), weekday()),
                    text("요일"))), wait(1))])
 
-    # 날씨: 서울 오늘. 하늘은 차례로 물어 처음 맞는 것 (확장 블록은 같은 데이터를 다시 받는다)
+    # 날씨: 서울 오늘
     area = lambda: raw("get_korea_area_code", WD["city"], "all")  # noqa: E731
     day_data = lambda key: raw("get_day_weather_data", "today", area(), key)  # noqa: E731
-    is_sky = lambda key: raw("check_city_weather", "today", WD["city"], "all", key)  # noqa: E731
-    chain = [b.set("날씨 하늘", text(""))]
-    for key, label in reversed(SKY):
-        chain = [b.choose(is_sky(key), [b.set("날씨 하늘", text(label))], chain)]
+    # 하늘: get_day_weather가 한국어 글로 준다 (엔트리 4.0.22 소스, 624와 같음; 예전 하늘 검사 6개 대신)
+    chain = [b.set("날씨 하늘", raw("get_day_weather", "today", area()))]
     missing = lambda: b.both(b.state("날씨 최저", 0), b.state("날씨 최고", 0))  # noqa: E731
     ctx.add_thread(sky, [start(), write(text(f"{WD['city_label']} 날씨")), forever(
         b.set("날씨 최저", day_data("the_lowest_temperature")),
