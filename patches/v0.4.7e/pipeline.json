@@ -190,7 +190,8 @@
         "v047-window-motion",
         "v047-window-anim-toggle",
         "v047-shell-fast-print",
-        "v047-window-cleanup"
+        "v047-window-cleanup",
+        "v050-release-version"
       ],
       "requires": [
         "fixes",

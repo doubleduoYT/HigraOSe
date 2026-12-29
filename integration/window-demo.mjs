@@ -338,6 +338,11 @@ try {
       while (Date.now() - t0 < 15_000 && !(await scr()).endsWith("$ █")) await page.waitForTimeout(50);
       const sec = (Date.now() - t0) / 1000; log(`출력 ${cmd}`, sec.toFixed(2), "초");
       if (sec > 3) fail(`${cmd} 출력이 느림 (${sec.toFixed(1)}초)`); }
+    // 버전 (626): uname -a·os-release가 작품 버전과 같은지
+    if (project.name?.includes("v0.5.0e")) {
+      for (const cmd of ["uname -a", "cat /etc/os-release"]) { await page.keyboard.type(cmd, { delay: 40 }); await page.keyboard.press("Enter"); await page.waitForTimeout(1500); }
+      const t = await scr(); log("버전 출력", JSON.stringify(t.slice(-200)));
+      if ((t.match(/0\.5\.0e/g) || []).length < 3 || /0\.3\.5e|0\.4\.3e/.test(t.slice(-300))) fail("셸 버전 출력이 0.5.0e가 아님"); }
     await snap("shell-long"); }
   if (process.env.HIGRA_QUICK === "reopen") {  // 조사용: 셸 닫고 다시 열어 명령
     const scr = () => page.evaluate((id) => Entry.container.getObject(id).entity.getText(), obj("셸 screen"));
