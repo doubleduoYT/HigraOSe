@@ -185,10 +185,12 @@
         "v047-window-launcher",
         "v047-window-round-fit",
         "v047-window-system-tray",
+        "v047-window-date-events",
         "v047-window-maximize",
         "v047-window-motion",
         "v047-window-anim-toggle",
-        "v047-shell-fast-print"
+        "v047-shell-fast-print",
+        "v047-window-cleanup"
       ],
       "requires": [
         "fixes",
@@ -202,25 +204,6 @@
         "ui"
       ],
       "pictures": "assets/window-round/manifest.json"
-    },
-    {
-      "name": "window_cleanup",
-      "issues": [],
-      "patches": [
-        "v047-window-cleanup"
-      ],
-      "requires": [
-        "fixes",
-        "privacy",
-        "shell",
-        "communications",
-        "phone",
-        "messages",
-        "system",
-        "input",
-        "ui",
-        "window"
-      ]
     }
   ]
 }
